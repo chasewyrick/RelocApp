@@ -183,14 +183,11 @@ enum DeviceInspector {
             return port > 0 ? "\(host):\(port)" : host
         }
 
+        // iOS exposes the HTTP proxy keys and uses them for the Wi-Fi proxy setting.
         return proxyString(
             enableKey: kCFNetworkProxiesHTTPEnable as String,
             hostKey: kCFNetworkProxiesHTTPProxy as String,
             portKey: kCFNetworkProxiesHTTPPort as String
-        ) ?? proxyString(
-            enableKey: kCFNetworkProxiesHTTPSEnable as String,
-            hostKey: kCFNetworkProxiesHTTPSProxy as String,
-            portKey: kCFNetworkProxiesHTTPSPort as String
         )
     }
 
