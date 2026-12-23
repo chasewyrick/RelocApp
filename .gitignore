@@ -1,0 +1,14 @@
+# Xcode / build output
+build/
+DerivedData/
+*.xcresult
+xcuserdata/
+*.xcuserstate
+
+# Local IPA artifacts
+Payload/
+*.ipa
+*.dSYM
+
+# macOS
+.DS_Store

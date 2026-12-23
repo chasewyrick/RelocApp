@@ -1,0 +1,485 @@
+import CoreLocation
+import Foundation
+import MapKit
+import SwiftUI
+import UIKit
+
+struct ContentView: View {
+    @StateObject private var model = LocationViewModel()
+    @State private var showGuide = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 16) {
+                    serverCard
+                    searchCard
+                    mapCard
+                    selectionSummary
+                    tuningCard
+                    actionCard
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 32)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            .navigationTitle("Reloc")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showGuide = true
+                    } label: {
+                        Image(systemName: "questionmark.circle")
+                            .font(.title3)
+                    }
+                    .accessibilityLabel("Setup guide")
+                }
+            }
+            .sheet(isPresented: $showGuide) {
+                SetupGuideView()
+            }
+            .alert(
+                model.alert?.title ?? "Notice",
+                isPresented: Binding(
+                    get: { model.alert != nil },
+                    set: { isPresented in
+                        if !isPresented { model.alert = nil }
+                    }
+                )
+            ) {
+                Button("OK", role: .cancel) { }
+            } message: {
+                Text(model.alert?.message ?? "")
+            }
+            .task {
+                await model.onAppear()
+            }
+        }
+    }
+
+    // MARK: - Server
+
+    private var serverCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(statusColor)
+                    .frame(width: 10, height: 10)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(statusTitle)
+                        .font(.subheadline.weight(.semibold))
+                    Text(statusDetail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Button {
+                    Task { await model.checkConnection() }
+                } label: {
+                    if isChecking {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Label("Connect", systemImage: "arrow.clockwise")
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(isChecking || trimmedAddress.isEmpty)
+            }
+
+            Divider()
+
+            HStack(spacing: 8) {
+                Image(systemName: "server.rack")
+                    .foregroundStyle(.secondary)
+                TextField("Server address, e.g. 192.168.1.50:8464", text: $model.serverAddress)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.go)
+                    .onSubmit {
+                        Task { await model.checkConnection() }
+                    }
+            }
+            .font(.subheadline)
+        }
+        .cardStyle()
+    }
+
+    // MARK: - Search
+
+    private var searchCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                    TextField("Search an address or place", text: $model.searchQuery)
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled()
+                        .submitLabel(.search)
+                        .onSubmit { model.performSearch() }
+                    if !model.searchQuery.isEmpty {
+                        Button {
+                            model.clearSearch()
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(Color(uiColor: .tertiaryLabel))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear search")
+                    }
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 48)
+                .background(Color(uiColor: .tertiarySystemFill))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                Button {
+                    model.performSearch()
+                } label: {
+                    Group {
+                        if model.isSearching {
+                            ProgressView()
+                        } else {
+                            Text("Search")
+                        }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(model.isSearching || searchableQuery.count < 2)
+            }
+
+            if let message = model.searchMessage {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            if !model.searchResults.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(model.searchResults) { place in
+                        Button {
+                            model.choose(place)
+                        } label: {
+                            placeRow(place)
+                        }
+                        .buttonStyle(.plain)
+                        if place.id != model.searchResults.last?.id {
+                            Divider()
+                        }
+                    }
+                }
+            }
+        }
+        .cardStyle()
+    }
+
+    private func placeRow(_ place: PlaceResult) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "mappin.circle.fill")
+                .font(.title3)
+                .foregroundStyle(Color.accentColor)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(place.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text(place.subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+    }
+
+    // MARK: - Map
+
+    private var mapCard: some View {
+        MapReader { proxy in
+            Map(position: $model.cameraPosition) {
+                if let coordinate = model.selectedCoordinate {
+                    Annotation("Selected location", coordinate: coordinate) {
+                        ZStack {
+                            Circle()
+                                .fill(Color.accentColor.opacity(0.22))
+                                .frame(width: 46, height: 46)
+                            Circle()
+                                .fill(Color.accentColor)
+                                .frame(width: 22, height: 22)
+                                .overlay(Circle().stroke(Color.white, lineWidth: 3))
+                                .shadow(color: Color.black.opacity(0.25), radius: 3, x: 0, y: 1)
+                        }
+                    }
+                }
+            }
+            .onTapGesture { screenPoint in
+                if let coordinate = proxy.convert(screenPoint, from: .local) {
+                    model.dropPin(at: coordinate)
+                }
+            }
+        }
+        .frame(height: 300)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(alignment: .topLeading) {
+            Label("Tap the map to drop a pin", systemImage: "hand.tap")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(.regularMaterial, in: Capsule())
+                .padding(10)
+                .allowsHitTesting(false)
+        }
+        .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
+    }
+
+    // MARK: - Selection summary
+
+    private var selectionSummary: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: model.selectedCoordinate == nil ? "mappin.slash" : "mappin.and.ellipse")
+                .font(.title3)
+                .foregroundStyle(model.selectedCoordinate == nil ? Color.secondary : Color.accentColor)
+                .frame(width: 28)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(model.selectedCoordinate == nil ? "No location selected" : model.placeTitle)
+                    .font(.headline)
+                    .lineLimit(2)
+                Text(model.selectedCoordinate == nil
+                     ? "Search for an address above or tap the map to choose a location."
+                     : model.placeSubtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let coordinate = model.selectedCoordinate {
+                    Text(coordinate.relocText)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .cardStyle()
+    }
+
+    // MARK: - Tuning
+
+    private var tuningCard: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Reported position")
+                .font(.subheadline.weight(.semibold))
+
+            sliderRow(
+                title: "Accuracy",
+                valueText: "\(Int(model.accuracy.rounded())) m",
+                caption: "Lower means the phone reports a tighter, more confident fix.",
+                value: $model.accuracy,
+                range: 5...200,
+                step: 5
+            )
+
+            Divider()
+
+            sliderRow(
+                title: "Random offset",
+                valueText: model.randomRadius < 1 ? "Off" : "\(Int(model.randomRadius.rounded())) m",
+                caption: "Each response jitters slightly within this radius. Off keeps the exact spot.",
+                value: $model.randomRadius,
+                range: 0...1000,
+                step: 25
+            )
+        }
+        .cardStyle()
+    }
+
+    private func sliderRow(
+        title: String,
+        valueText: String,
+        caption: String,
+        value: Binding<Double>,
+        range: ClosedRange<Double>,
+        step: Double
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title)
+                    .font(.subheadline)
+                Spacer()
+                Text(valueText)
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.accentColor)
+            }
+            Slider(value: value, in: range, step: step)
+            Text(caption)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: - Actions
+
+    private var actionCard: some View {
+        VStack(spacing: 14) {
+            Button {
+                model.setLocation()
+            } label: {
+                HStack(spacing: 8) {
+                    if model.isBusy {
+                        ProgressView()
+                            .tint(Color.white)
+                    } else {
+                        Image(systemName: "location.fill")
+                    }
+                    Text("Set Location")
+                        .font(.headline)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(model.isBusy || model.selectedCoordinate == nil)
+            .opacity(model.selectedCoordinate == nil ? 0.55 : 1)
+
+            if let saved = model.savedLocation {
+                activeLocationView(saved)
+            }
+
+            if let note = model.statusNote {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: note.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .foregroundStyle(note.isError ? Color.red : Color.green)
+                    Text(note.text)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .padding(12)
+                .background((note.isError ? Color.red : Color.green).opacity(0.10))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+
+            Button(role: .destructive) {
+                model.restoreRealLocation()
+            } label: {
+                Label("Restore Real Location", systemImage: "arrow.uturn.backward")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 2)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .disabled(model.isBusy || trimmedAddress.isEmpty || model.savedLocation == nil)
+
+            Text("After changing the server location, refresh location on your iPhone to apply it. The setup guide has the exact steps.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .cardStyle()
+    }
+
+    private func activeLocationView(_ saved: SavedLocation) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "checkmark.seal.fill")
+                .foregroundStyle(Color.green)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Live on the server")
+                    .font(.subheadline.weight(.semibold))
+                Text(saved.summaryText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(Color.green.opacity(0.10))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    // MARK: - Derived state
+
+    private var trimmedAddress: String {
+        model.serverAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var searchableQuery: String {
+        model.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isChecking: Bool {
+        if case .checking = model.connectionState { return true }
+        return false
+    }
+
+    private var statusColor: Color {
+        switch model.connectionState {
+        case .online:
+            return .green
+        case .checking:
+            return .orange
+        case .offline:
+            return .red
+        case .idle:
+            return Color(uiColor: .systemGray3)
+        }
+    }
+
+    private var statusTitle: String {
+        switch model.connectionState {
+        case .online:
+            return "Server connected"
+        case .checking:
+            return "Connecting…"
+        case .offline:
+            return "Server not connected"
+        case .idle:
+            return trimmedAddress.isEmpty ? "Server not set" : "Not connected yet"
+        }
+    }
+
+    private var statusDetail: String {
+        switch model.connectionState {
+        case .online:
+            if let base = RelocClient.baseURL(from: model.serverAddress) {
+                let port = base.port.map { ":\($0)" } ?? ""
+                return "Ready · \((base.host ?? "") + port)"
+            }
+            return "Ready"
+        case .checking:
+            return "Contacting the Reloc server…"
+        case .offline(let message):
+            return message
+        case .idle:
+            if trimmedAddress.isEmpty {
+                return "Enter the address shown in the Reloc server window."
+            }
+            return "Tap Connect to check the server."
+        }
+    }
+}
+
+#Preview {
+    ContentView()
+}

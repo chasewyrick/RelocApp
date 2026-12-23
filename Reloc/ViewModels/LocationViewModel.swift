@@ -1,0 +1,343 @@
+import Combine
+import CoreLocation
+import Foundation
+import MapKit
+import SwiftUI
+
+@MainActor
+final class LocationViewModel: ObservableObject {
+    enum ConnectionState: Equatable {
+        case idle
+        case checking
+        case online
+        case offline(String)
+    }
+
+    struct AlertInfo {
+        let title: String
+        let message: String
+    }
+
+    struct StatusNote: Equatable {
+        let text: String
+        let isError: Bool
+    }
+
+    private enum Keys {
+        static let serverAddress = "reloc.serverAddress"
+        static let accuracy = "reloc.accuracy"
+        static let randomRadius = "reloc.randomRadius"
+    }
+
+    // MARK: - Persisted settings
+
+    @Published var serverAddress: String {
+        didSet {
+            UserDefaults.standard.set(serverAddress, forKey: Keys.serverAddress)
+            if oldValue != serverAddress {
+                connectionState = .idle
+                savedLocation = nil
+                statusNote = nil
+            }
+        }
+    }
+
+    @Published var accuracy: Double {
+        didSet { UserDefaults.standard.set(accuracy, forKey: Keys.accuracy) }
+    }
+
+    @Published var randomRadius: Double {
+        didSet { UserDefaults.standard.set(randomRadius, forKey: Keys.randomRadius) }
+    }
+
+    // MARK: - Connection & actions
+
+    @Published var connectionState: ConnectionState = .idle
+    @Published var savedLocation: SavedLocation?
+    @Published var alert: AlertInfo?
+    @Published var isBusy = false
+    @Published var statusNote: StatusNote?
+
+    // MARK: - Map selection
+
+    @Published var selectedCoordinate: CLLocationCoordinate2D?
+    @Published var placeTitle = ""
+    @Published var placeSubtitle = ""
+    @Published var cameraPosition: MapCameraPosition = .region(MKCoordinateRegion(
+        center: CLLocationCoordinate2D(latitude: 24.0, longitude: 12.0),
+        span: MKCoordinateSpan(latitudeDelta: 105.0, longitudeDelta: 105.0)
+    ))
+
+    // MARK: - Search
+
+    @Published var searchQuery = ""
+    @Published var searchResults: [PlaceResult] = []
+    @Published var searchMessage: String?
+    @Published var isSearching = false
+
+    private var hasPerformedInitialCheck = false
+    private var searchTask: Task<Void, Never>?
+    private var reverseGeocodeTask: Task<Void, Never>?
+
+    init() {
+        let defaults = UserDefaults.standard
+        serverAddress = defaults.string(forKey: Keys.serverAddress) ?? ""
+
+        let storedAccuracy = defaults.double(forKey: Keys.accuracy)
+        accuracy = storedAccuracy > 0 ? min(200, max(5, storedAccuracy)) : 25
+
+        let storedRadius = defaults.double(forKey: Keys.randomRadius)
+        randomRadius = min(1000, max(0, storedRadius))
+    }
+
+    // MARK: - Lifecycle
+
+    func onAppear() async {
+        guard !hasPerformedInitialCheck else { return }
+        hasPerformedInitialCheck = true
+        if !serverAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            await checkConnection()
+        }
+    }
+
+    // MARK: - Server connection
+
+    func checkConnection() async {
+        guard let baseURL = RelocClient.baseURL(from: serverAddress) else {
+            connectionState = .offline("Enter the server address shown in the Reloc server window.")
+            return
+        }
+        if case .checking = connectionState { return }
+        connectionState = .checking
+        statusNote = nil
+        do {
+            // action=query is answered both directly on the UI port and through
+            // the proxy port, so it doubles as a reachability check.
+            let current = try await RelocClient(baseURL: baseURL).currentLocation()
+            // Ignore a late reply if the server address changed while connecting.
+            guard RelocClient.baseURL(from: serverAddress) == baseURL else { return }
+            connectionState = .online
+            savedLocation = current
+            if let current = current {
+                showSavedLocationOnMap(current)
+            }
+        } catch {
+            connectionState = .offline(Self.friendlyMessage(for: error))
+        }
+    }
+
+    // MARK: - Search
+
+    func performSearch() {
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard query.count >= 2 else {
+            searchResults = []
+            searchMessage = "Enter at least two characters to search."
+            return
+        }
+        searchTask?.cancel()
+        isSearching = true
+        searchMessage = nil
+        searchResults = []
+        statusNote = nil
+
+        if let coordinate = Self.parseCoordinate(query) {
+            searchResults = [PlaceResult(title: "Coordinates", subtitle: coordinate.relocText, coordinate: coordinate)]
+            isSearching = false
+            return
+        }
+
+        searchTask = Task { [weak self] in
+            let results = await PlaceSearchService.search(query)
+            guard !Task.isCancelled, let self = self else { return }
+            self.searchResults = results
+            self.searchMessage = results.isEmpty ? "No places found. Try adding a city or country." : nil
+            self.isSearching = false
+        }
+    }
+
+    func clearSearch() {
+        searchTask?.cancel()
+        searchQuery = ""
+        searchResults = []
+        searchMessage = nil
+        isSearching = false
+    }
+
+    func choose(_ place: PlaceResult) {
+        searchResults = []
+        searchMessage = nil
+        searchQuery = place.title
+        reverseGeocodeTask?.cancel()
+        selectedCoordinate = place.coordinate
+        placeTitle = place.title
+        placeSubtitle = place.subtitle
+        statusNote = nil
+        moveCamera(to: place.coordinate, span: 0.08)
+    }
+
+    // MARK: - Map
+
+    func dropPin(at coordinate: CLLocationCoordinate2D) {
+        searchResults = []
+        searchMessage = nil
+        reverseGeocodeTask?.cancel()
+        selectedCoordinate = coordinate
+        placeTitle = coordinate.relocText
+        placeSubtitle = "Dropped pin"
+        statusNote = nil
+        reverseGeocode(coordinate)
+    }
+
+    private func showSavedLocationOnMap(_ saved: SavedLocation) {
+        accuracy = min(200, max(5, Double(saved.accuracy)))
+        randomRadius = min(1000, max(0, saved.randomRadius))
+        reverseGeocodeTask?.cancel()
+        selectedCoordinate = saved.coordinate
+        placeTitle = saved.coordinateText
+        placeSubtitle = "Active location on the server"
+        moveCamera(to: saved.coordinate, span: 0.08)
+        reverseGeocode(saved.coordinate)
+    }
+
+    private func moveCamera(to coordinate: CLLocationCoordinate2D, span: Double) {
+        withAnimation(.easeInOut(duration: 0.35)) {
+            cameraPosition = .region(MKCoordinateRegion(
+                center: coordinate,
+                span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span)
+            ))
+        }
+    }
+
+    private func reverseGeocode(_ coordinate: CLLocationCoordinate2D) {
+        reverseGeocodeTask?.cancel()
+        reverseGeocodeTask = Task { [weak self] in
+            let result = await PlaceSearchService.reverse(coordinate)
+            guard let place = result else { return }
+            guard !Task.isCancelled, let self = self else { return }
+            guard let current = self.selectedCoordinate,
+                  abs(current.latitude - coordinate.latitude) < 0.000001,
+                  abs(current.longitude - coordinate.longitude) < 0.000001 else { return }
+            self.placeTitle = place.title
+            self.placeSubtitle = place.subtitle
+        }
+    }
+
+    // MARK: - Set / restore location
+
+    func setLocation() {
+        guard !isBusy else { return }
+        guard let coordinate = selectedCoordinate else {
+            alert = AlertInfo(
+                title: "Pick a location first",
+                message: "Search for an address or tap the map to choose where you want to appear."
+            )
+            return
+        }
+        guard let baseURL = RelocClient.baseURL(from: serverAddress) else {
+            alert = AlertInfo(
+                title: "Server address needed",
+                message: "Enter the address shown in the Reloc server window, for example 192.168.1.50:8464."
+            )
+            return
+        }
+
+        let accuracyValue = max(1, Int(accuracy.rounded()))
+        let radiusValue = max(0, randomRadius)
+        isBusy = true
+        statusNote = nil
+
+        Task {
+            defer { isBusy = false }
+            do {
+                let saved = try await RelocClient(baseURL: baseURL).setLocation(
+                    latitude: coordinate.latitude,
+                    longitude: coordinate.longitude,
+                    accuracy: accuracyValue,
+                    randomRadius: radiusValue
+                )
+                savedLocation = saved
+                connectionState = .online
+                statusNote = StatusNote(
+                    text: "Location set on the server. Refresh location on your iPhone to apply it.",
+                    isError: false
+                )
+            } catch {
+                if error is URLError {
+                    connectionState = .offline(Self.friendlyMessage(for: error))
+                }
+                alert = AlertInfo(title: "Couldn't set location", message: Self.friendlyMessage(for: error))
+            }
+        }
+    }
+
+    func restoreRealLocation() {
+        guard !isBusy else { return }
+        guard let baseURL = RelocClient.baseURL(from: serverAddress) else {
+            alert = AlertInfo(
+                title: "Server address needed",
+                message: "Enter the address shown in the Reloc server window, for example 192.168.1.50:8464."
+            )
+            return
+        }
+        isBusy = true
+        statusNote = nil
+
+        Task {
+            defer { isBusy = false }
+            do {
+                try await RelocClient(baseURL: baseURL).clearLocation()
+                savedLocation = nil
+                connectionState = .online
+                statusNote = StatusNote(
+                    text: "Spoofing stopped. The server is passing through your real location again.",
+                    isError: false
+                )
+            } catch {
+                if error is URLError {
+                    connectionState = .offline(Self.friendlyMessage(for: error))
+                }
+                alert = AlertInfo(title: "Couldn't restore location", message: Self.friendlyMessage(for: error))
+            }
+        }
+    }
+
+    // MARK: - Helpers
+
+    /// Accepts "lat, lon" typed directly into the search field.
+    private static func parseCoordinate(_ text: String) -> CLLocationCoordinate2D? {
+        let parts = text
+            .replacingOccurrences(of: ";", with: ",")
+            .split(whereSeparator: { $0 == "," || $0 == " " })
+            .map { String($0) }
+        guard parts.count == 2,
+              let latitude = Double(parts[0]),
+              let longitude = Double(parts[1]),
+              (-90.0...90.0).contains(latitude),
+              (-180.0...180.0).contains(longitude) else {
+            return nil
+        }
+        return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+
+    private static func friendlyMessage(for error: Error) -> String {
+        if let urlError = error as? URLError {
+            switch urlError.code {
+            case .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .networkConnectionLost:
+                return "Can't reach the server. Make sure Reloc Server is running and this iPhone is on the same Wi-Fi network."
+            case .timedOut:
+                return "The server took too long to respond. Check that the address is correct and the server is running."
+            case .notConnectedToInternet:
+                return "This iPhone appears to be offline."
+            case .appTransportSecurityRequiresSecureConnection:
+                return "iOS blocked a non-secure connection to the server."
+            default:
+                return urlError.localizedDescription
+            }
+        }
+        if let clientError = error as? RelocClientError, let description = clientError.errorDescription {
+            return description
+        }
+        return error.localizedDescription
+    }
+}
