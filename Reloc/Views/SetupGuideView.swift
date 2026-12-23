@@ -14,16 +14,8 @@ struct SetupGuideView: View {
                         "Start the server",
                         "Run the Reloc server from the Reloc2 project on a computer connected to the same Wi-Fi network. Its window prints the address and ports to use."
                     )
-                    stepCard(
-                        2,
-                        "Point your iPhone at the proxy",
-                        "Open Settings → Wi-Fi → ⓘ next to your network → Configure Proxy → Manual. Server: your computer's IP address. Port: 8463. Authentication: off. Turn off VPN and iCloud Private Relay while using Reloc."
-                    )
-                    stepCard(
-                        3,
-                        "Connect this app",
-                        "Enter your computer's IP address followed by :8464 in the server field, then tap Connect. A green status means the app can reach Reloc."
-                    )
+                    stepCard(2, "Point your iPhone at the proxy", proxyStepDetail)
+                    stepCard(3, "Auto-configure and connect", connectStepDetail)
                     stepCard(
                         4,
                         "Pick a place and set it",
@@ -53,6 +45,17 @@ struct SetupGuideView: View {
                 }
             }
         }
+    }
+
+    private var proxyStepDetail: String {
+        let hints = AppConfig.proxyHints
+            .map { "\($0.address) on \($0.network)" }
+            .joined(separator: ", or ")
+        return "Open Settings → Wi-Fi → ⓘ next to your network → Configure Proxy → Manual. Use \(hints). Authentication: off. Turn off VPN and iCloud Private Relay while using Reloc."
+    }
+
+    private var connectStepDetail: String {
+        "Tap Auto-Configure This iPhone on the main screen. It reads the phone's model, iOS version and Wi-Fi network, picks the right server address, and connects automatically. You can also type an address and tap Connect."
     }
 
     private var introCard: some View {

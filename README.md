@@ -7,11 +7,25 @@ A small, native SwiftUI companion app for [Reloc2](https://github.com/chasewyric
 ## What it does
 
 - Search any address or place worldwide, type `lat, lon` directly, or tap the map to drop a pin
+- **This iPhone card + Auto-Configure**: reads the phone's model, iOS version, Wi-Fi/Tailscale addresses and system proxy, reports whether the iOS version still works with Reloc2, picks the server address that matches the phone's network, connects, and checks the Wi-Fi proxy setting
 - Polished, system-native interface (light and dark mode, iPhone, iOS 17+)
 - Accuracy and random-offset controls that map to the server's `acc` and `randomRadius` parameters
 - **Set Location**, **Restore Real Location**, and a live "Live on the server" card showing what the server is currently reporting
 - Built-in setup guide covering the proxy, the location refresh trick, and cleanup
 - Remembers the server address and tuning values between launches
+
+## Preconfigured for this setup (v1.0.1)
+
+This build is pre-set for the owner's devices and network:
+
+- **Phone:** iPhone 18 Pro Max (6.9-inch, iOS 27; model identifiers `iPhone19,3` and `iPhone19,7`). It stays compatible with Reloc2 while iOS is below 27.3.1; the app shows "Compatible" or "Not supported" based on the real iOS version it reads at runtime.
+- **Computer:** `PCPERSONAL`, running the Reloc2 server. A ready-to-run copy with a launcher (`Start Reloc Server.cmd`) lives in the sibling `RelocServer` folder on the PC, outside this repo.
+- **Default server address:** `192.168.0.162:8464` (this PC's Wi-Fi address on Wyrick Wi-Fi 6/7).
+- **Automatic fallbacks:** `192.168.1.114:8464` (this PC's Ethernet address on Wyrick StarLink) and `100.108.91.0:8464` (Tailscale). Whichever address answers is saved; **Auto-Configure This iPhone** also prefers the candidate on the same subnet as the phone's own IP.
+- **Wi-Fi proxy to enter on the iPhone:** `192.168.0.162:8463` on Wyrick Wi-Fi 6/7, or `192.168.1.114:8463` on Wyrick StarLink.
+- All of these values live in `Reloc/Support/AppConfig.swift`.
+
+The auto-configure feature only uses data a sandboxed iOS app is allowed to read: model identifier, iOS version, local IP addresses, and the system proxy dictionary. It cannot read the Wi-Fi SSID, the phone's assigned name, or change iOS settings on its own — the Wi-Fi proxy is still entered once in Settings.
 
 ## Requirements
 
@@ -99,10 +113,12 @@ RelocApp/
 │   ├── Models/Models.swift        # SavedLocation, PlaceResult, coordinate formatting
 │   ├── Services/
 │   │   ├── RelocClient.swift      # HTTP client + server address parsing
-│   │   └── PlaceSearchService.swift # Nominatim + CLGeocoder search / reverse geocoding
+│   │   ├── PlaceSearchService.swift # Nominatim + CLGeocoder search / reverse geocoding
+│   │   └── DeviceInspector.swift  # model, iOS version, IPs, system proxy, compatibility
+│   ├── Support/AppConfig.swift    # preconfigured server addresses + proxy hints
 │   ├── ViewModels/LocationViewModel.swift
 │   ├── Views/
-│   │   ├── ContentView.swift      # main screen
+│   │   ├── ContentView.swift      # main screen (incl. This iPhone / Auto-Configure card)
 │   │   ├── SetupGuideView.swift   # in-app instructions
 │   │   └── ViewStyling.swift      # card style
 │   └── Assets.xcassets            # app icon + accent color

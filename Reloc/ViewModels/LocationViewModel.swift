@@ -58,6 +58,12 @@ final class LocationViewModel: ObservableObject {
     @Published var isBusy = false
     @Published var statusNote: StatusNote?
 
+    // MARK: - This iPhone / auto-setup
+
+    @Published var deviceInfo: DeviceInfo?
+    @Published var isAutoConfiguring = false
+    @Published var autoSetupNote: String?
+
     // MARK: - Map selection
 
     @Published var selectedCoordinate: CLLocationCoordinate2D?
@@ -81,7 +87,7 @@ final class LocationViewModel: ObservableObject {
 
     init() {
         let defaults = UserDefaults.standard
-        serverAddress = defaults.string(forKey: Keys.serverAddress) ?? ""
+        serverAddress = defaults.string(forKey: Keys.serverAddress) ?? AppConfig.defaultServerAddress
 
         let storedAccuracy = defaults.double(forKey: Keys.accuracy)
         accuracy = storedAccuracy > 0 ? min(200, max(5, storedAccuracy)) : 25
@@ -93,11 +99,57 @@ final class LocationViewModel: ObservableObject {
     // MARK: - Lifecycle
 
     func onAppear() async {
+        refreshDeviceInfo()
         guard !hasPerformedInitialCheck else { return }
         hasPerformedInitialCheck = true
         if !serverAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             await checkConnection()
         }
+    }
+
+    // MARK: - Device details & auto-setup
+
+    func refreshDeviceInfo() {
+        deviceInfo = DeviceInspector.inspect()
+    }
+
+    /// Reads this iPhone's model, iOS version and network, picks the server
+    /// address that matches how the phone reaches the PC, connects, and saves
+    /// the working address.
+    func autoConfigure() async {
+        guard !isAutoConfiguring else { return }
+        isAutoConfiguring = true
+        autoSetupNote = nil
+        statusNote = nil
+        defer { isAutoConfiguring = false }
+
+        let info = DeviceInspector.inspect()
+        deviceInfo = info
+
+        var connected: (address: String, current: SavedLocation?)?
+        for address in DeviceInspector.orderedServerAddresses(for: info) {
+            guard let baseURL = RelocClient.baseURL(from: address) else { continue }
+            do {
+                let current = try await RelocClient(baseURL: baseURL).currentLocation()
+                connected = (address: address, current: current)
+                break
+            } catch {
+                continue
+            }
+        }
+
+        if let connected = connected {
+            serverAddress = connected.address
+            applyConnection(connected.current)
+            autoSetupNote = "Configured automatically — connected to \(connected.address)."
+        } else {
+            let best = DeviceInspector.preferredServerAddress(for: info)
+            serverAddress = best
+            connectionState = .offline("Auto-configure couldn't reach the Reloc server. Start Reloc Server on your PC and make sure the iPhone is on the same Wi-Fi.")
+            savedLocation = nil
+            autoSetupNote = "No server answered. Saved the best address for this network: \(best)."
+        }
+        deviceInfo = DeviceInspector.inspect()
     }
 
     // MARK: - Server connection
@@ -116,14 +168,45 @@ final class LocationViewModel: ObservableObject {
             let current = try await RelocClient(baseURL: baseURL).currentLocation()
             // Ignore a late reply if the server address changed while connecting.
             guard RelocClient.baseURL(from: serverAddress) == baseURL else { return }
-            connectionState = .online
-            savedLocation = current
-            if let current = current {
-                showSavedLocationOnMap(current)
-            }
+            applyConnection(current)
         } catch {
+            // A network error on the default address may simply mean this iPhone
+            // reaches the PC through a different interface (Wi-Fi vs Ethernet vs
+            // Tailscale). Try the other preconfigured addresses before giving up.
+            if error is URLError, let fallback = await reachableFallback(excluding: baseURL) {
+                guard RelocClient.baseURL(from: serverAddress) == baseURL else { return }
+                serverAddress = fallback.address
+                applyConnection(fallback.current)
+                statusNote = StatusNote(
+                    text: "Connected via \(fallback.address). This address is now saved for next time.",
+                    isError: false
+                )
+                return
+            }
+            guard RelocClient.baseURL(from: serverAddress) == baseURL else { return }
             connectionState = .offline(Self.friendlyMessage(for: error))
         }
+    }
+
+    private func applyConnection(_ current: SavedLocation?) {
+        connectionState = .online
+        savedLocation = current
+        if let current = current {
+            showSavedLocationOnMap(current)
+        }
+    }
+
+    private func reachableFallback(excluding baseURL: URL) async -> (address: String, current: SavedLocation?)? {
+        for address in AppConfig.fallbackServerAddresses {
+            guard let candidate = RelocClient.baseURL(from: address), candidate != baseURL else { continue }
+            do {
+                let current = try await RelocClient(baseURL: candidate).currentLocation()
+                return (address: address, current: current)
+            } catch {
+                continue
+            }
+        }
+        return nil
     }
 
     // MARK: - Search

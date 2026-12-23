@@ -5,6 +5,7 @@ import SwiftUI
 import UIKit
 
 struct ContentView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var model = LocationViewModel()
     @State private var showGuide = false
 
@@ -12,6 +13,7 @@ struct ContentView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
+                    deviceCard
                     serverCard
                     searchCard
                     mapCard
@@ -56,7 +58,174 @@ struct ContentView: View {
             .task {
                 await model.onAppear()
             }
+            .onChange(of: scenePhase) { _, newPhase in
+                if newPhase == .active {
+                    model.refreshDeviceInfo()
+                }
+            }
         }
+    }
+
+    // MARK: - This iPhone / auto-setup
+
+    private var deviceCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.12))
+                        .frame(width: 44, height: 44)
+                    Image(systemName: "iphone.gen3")
+                        .font(.title3)
+                        .foregroundStyle(Color.accentColor)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.deviceInfo?.modelName ?? "This iPhone")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                    Text(deviceSubtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 6)
+                if let info = model.deviceInfo {
+                    compatibilityBadge(info.compatibility)
+                }
+            }
+
+            if let info = model.deviceInfo {
+                Divider()
+                VStack(alignment: .leading, spacing: 8) {
+                    let preferred = DeviceInspector.preferredServerAddress(for: info)
+                    deviceRow(
+                        icon: "server.rack",
+                        title: "Best server for this network",
+                        value: preferred
+                    )
+                    deviceRow(
+                        icon: "network",
+                        title: "Wi-Fi proxy to enter on iPhone",
+                        value: DeviceInspector.proxyAddress(forServerAddress: preferred)
+                    )
+                    proxyStatusRow(info, expected: DeviceInspector.proxyAddress(forServerAddress: preferred))
+                }
+                if info.compatibility == .patched {
+                    warningText("iOS \(info.systemVersion) is patched. Reloc2's proxy is rejected on this version, so location spoofing will not work.")
+                } else if info.localIP == nil && info.hasTailscale {
+                    warningText("No Wi-Fi address detected. Join your Wi-Fi network for the proxy setup, or use Tailscale.")
+                }
+            }
+
+            Button {
+                Task { await model.autoConfigure() }
+            } label: {
+                HStack(spacing: 8) {
+                    if model.isAutoConfiguring {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "wand.and.stars")
+                    }
+                    Text(model.isAutoConfiguring ? "Auto-Configuring…" : "Auto-Configure This iPhone")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 2)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .disabled(model.isAutoConfiguring)
+
+            Text(model.autoSetupNote ?? "Reads this iPhone's model, iOS version and network, picks the right server address, and connects.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .cardStyle()
+    }
+
+    private var deviceSubtitle: String {
+        guard let info = model.deviceInfo else { return "Reading device details…" }
+        return "iOS \(info.systemVersion) · \(info.networkText)"
+    }
+
+    private func compatibilityBadge(_ compatibility: OSCompatibility) -> some View {
+        let style: (text: String, color: Color, icon: String)
+        switch compatibility {
+        case .compatible:
+            style = ("Compatible", Color.green, "checkmark.circle.fill")
+        case .patched:
+            style = ("Not supported", Color.red, "xmark.octagon.fill")
+        case .unknown:
+            style = ("Unverified", Color.orange, "questionmark.circle.fill")
+        }
+        return HStack(spacing: 4) {
+            Image(systemName: style.icon)
+            Text(style.text)
+        }
+        .font(.caption2.weight(.semibold))
+        .foregroundStyle(style.color)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(style.color.opacity(0.12), in: Capsule())
+    }
+
+    private func deviceRow(icon: String, title: String, value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: icon)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 16)
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Text(value)
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.primary)
+                .multilineTextAlignment(.trailing)
+        }
+    }
+
+    private func proxyStatusRow(_ info: DeviceInfo, expected: String) -> some View {
+        let detected = info.systemProxy
+        let matches = detected == expected
+        return HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: matches ? "checkmark.circle" : "exclamationmark.triangle")
+                .font(.caption)
+                .foregroundStyle(matches ? Color.green : Color.orange)
+                .frame(width: 16)
+            Text("Wi-Fi proxy detected on iPhone")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Text(proxyDetectionText(detected: detected, expected: expected))
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(matches ? Color.green : Color.primary)
+                .multilineTextAlignment(.trailing)
+                .lineLimit(2)
+        }
+    }
+
+    private func proxyDetectionText(detected: String?, expected: String) -> String {
+        guard let detected = detected else { return "Not detected" }
+        if detected == expected { return "\(detected) · correct" }
+        return "\(detected) · expected \(expected)"
+    }
+
+    private func warningText(_ message: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(Color.orange)
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .background(Color.orange.opacity(0.10))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     // MARK: - Server
