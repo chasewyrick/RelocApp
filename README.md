@@ -23,23 +23,25 @@ A small, native SwiftUI companion app for [Reloc2](https://github.com/chasewyric
 
 ## Getting the IPA
 
-### Option A — GitHub Actions (no Mac needed)
+### Download the prebuilt IPA
 
-The workflow in `.github/workflows/build-ipa.yml` builds an unsigned `Reloc-unsigned.ipa` on a macOS runner every time you push to `main`.
+The latest build is attached to the [v1.0.0 release](https://github.com/chasewyrick/RelocApp/releases/latest):
 
-1. Create a new empty repository on GitHub, for example `RelocApp` (private is fine).
-2. From this folder, push the project:
-
-   ```bash
-   git remote add origin https://github.com/<your-username>/RelocApp.git
-   git push -u origin main
-   ```
-
-3. Open the repository on GitHub → **Actions** → **Build IPA**. If it did not start automatically, click **Run workflow**.
-4. When the run turns green, open it and download the **Reloc-unsigned-ipa** artifact from the **Artifacts** section.
-5. Unzip the download — inside is `Reloc-unsigned.ipa`.
+- Direct download: [`Reloc-unsigned.ipa`](https://github.com/chasewyrick/RelocApp/releases/download/v1.0.0/Reloc-unsigned.ipa) (422,888 bytes)
+- SHA-256: `40d6be8d26ca6bbbcea0f0683071ff343aad1216f4f8e8aa14c7d4751aa23187`
+- Or open the repository → **Releases** → **Reloc 1.0.0 - unsigned IPA** → download `Reloc-unsigned.ipa`.
 
 The IPA is **unsigned** so it can be built without an Apple Developer account. It has to be signed before iOS will install it (see below).
+
+### Option A — Rebuild with GitHub Actions (no Mac needed)
+
+The workflow in `.github/workflows/build-ipa.yml` builds an unsigned `Reloc-unsigned.ipa` on a macOS runner on every push to `main`, or on demand:
+
+1. Open the repository on GitHub → **Actions** → **Build IPA** → **Run workflow**.
+2. Open the finished run and download the **Reloc-unsigned-ipa** artifact from the **Artifacts** section.
+3. Unzip the download — inside is `Reloc-unsigned.ipa`.
+
+To build from a copy of this project in another repository, push it to `main` and the same workflow runs there.
 
 ### Option B — Build on a Mac
 
