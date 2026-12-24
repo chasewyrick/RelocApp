@@ -18,7 +18,7 @@ A small, native SwiftUI companion app for [Reloc2](https://github.com/chasewyric
 - Built-in setup guide covering the proxy, the location refresh trick, and cleanup
 - Remembers the server address, saved places and tuning values between launches
 
-## Preconfigured for this setup (v1.0.3)
+## Preconfigured for this setup (v1.0.4)
 
 This build is pre-set for the owner's devices and network:
 
@@ -78,6 +78,17 @@ bash scripts/make_ipa.sh   # writes build/Reloc-unsigned.ipa
 ### Installing on your iPhone
 
 Sign and install `Reloc-unsigned.ipa` with a sideloading tool such as **Sideloadly**, **AltStore**, or **ESign**, using your own Apple ID. A free Apple ID works because the app uses no special entitlements; the install simply expires after 7 days and needs to be refreshed. A paid developer account extends that to a year.
+
+### Install via TestFlight (90-day Apple-signed builds)
+
+Everything needed to upload to TestFlight is already configured: the bundle ID `com.chasewyrick.reloc` is registered, the App Store Connect app **Reloc Controller** exists (the name "Reloc" was already taken on the App Store; the home-screen name stays "Reloc"), and the four App Store Connect secrets are set on this repository.
+
+1. Open the repository → **Actions** → **Upload to TestFlight** → **Run workflow** (or `gh workflow run testflight.yml -R chasewyrick/RelocApp`).
+2. Wait for the green check, then 5–15 minutes for Apple to process the build.
+3. In App Store Connect → **Reloc Controller** → **TestFlight** → **Internal Testing**, create a group, add `chasewyrick@icloud.com`, and assign the build to the group.
+4. Install **TestFlight** from the App Store on the iPhone, accept the invite, and install **Reloc Controller**.
+
+TestFlight builds are signed by Apple and last 90 days without re-signing. See **[TESTFLIGHT.md](TESTFLIGHT.md)** for details, credential rotation, and troubleshooting.
 
 ## Using it
 
@@ -140,12 +151,16 @@ RelocApp/
 │   │   ├── SetupGuideView.swift   # in-app setup instructions
 │   │   ├── RefreshGuideView.swift # refresh steps + 10-second timer
 │   │   └── ViewStyling.swift      # card style
+│   ├── PrivacyInfo.xcprivacy      # required-reason API declaration (UserDefaults)
 │   └── Assets.xcassets            # app icon + accent color
 ├── Reloc.xcodeproj                # Xcode 16 project (synchronized folders)
+├── TESTFLIGHT.md                  # TestFlight setup, upload and troubleshooting
 ├── scripts/
 │   ├── make_ipa.sh                # build unsigned IPA on macOS
 │   └── generate_icon.py           # regenerates AppIcon.png (Pillow)
-└── .github/workflows/build-ipa.yml
+└── .github/workflows/
+    ├── build-ipa.yml              # unsigned IPA artifact on every push
+    └── testflight.yml             # signed archive + upload to App Store Connect
 ```
 
 ## Notes and limitations

@@ -1,0 +1,115 @@
+name: Upload to TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: "Optional build number override (defaults to the workflow run number)"
+        required: false
+        default: ""
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    name: Archive and upload to App Store Connect
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+      BUILD_NUMBER_INPUT: ${{ inputs.build_number }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check App Store Connect secrets
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8_BASE64; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Repository secret $name is not set. See TESTFLIGHT.md for the one-time setup."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install App Store Connect API key
+        run: |
+          set -euo pipefail
+          key_dir="$RUNNER_TEMP/appstoreconnect"
+          mkdir -p "$key_dir"
+          key_path="$key_dir/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s' "$ASC_KEY_P8_BASE64" | openssl base64 -d -A -out "$key_path"
+          chmod 600 "$key_path"
+          echo "ASC_KEY_PATH=$key_path" >> "$GITHUB_ENV"
+          echo "Installed App Store Connect key ${ASC_KEY_ID}."
+
+      - name: Archive Reloc for App Store distribution
+        run: |
+          set -o pipefail
+          build_number="${BUILD_NUMBER_INPUT:-${GITHUB_RUN_NUMBER}}"
+          echo "Archiving version 1.0.4, build ${build_number}"
+          xcodebuild archive \
+            -project Reloc.xcodeproj \
+            -scheme Reloc \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/Reloc.xcarchive \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            CODE_SIGN_STYLE=Automatic \
+            CURRENT_PROJECT_VERSION="$build_number"
+
+      - name: Export and upload to App Store Connect
+        run: |
+          set -euo pipefail
+          mkdir -p build/export
+          cat > build/ExportOptions.plist <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+          	<key>method</key>
+          	<string>app-store-connect</string>
+          	<key>destination</key>
+          	<string>upload</string>
+          	<key>signingStyle</key>
+          	<string>automatic</string>
+          	<key>teamID</key>
+          	<string>__APPLE_TEAM_ID__</string>
+          	<key>uploadSymbols</key>
+          	<true/>
+          	<key>manageAppVersionAndBuildNumber</key>
+          	<false/>
+          </dict>
+          </plist>
+          PLIST
+          sed -i '' "s/__APPLE_TEAM_ID__/${APPLE_TEAM_ID}/" build/ExportOptions.plist
+          xcodebuild -exportArchive \
+            -archivePath build/Reloc.xcarchive \
+            -exportOptionsPlist build/ExportOptions.plist \
+            -exportPath build/export \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Done
+        run: |
+          echo "Build uploaded to App Store Connect."
+          echo "Apple usually finishes processing in 5-15 minutes, then the build appears in TestFlight."
