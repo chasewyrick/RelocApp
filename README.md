@@ -7,19 +7,20 @@ A small, native SwiftUI companion app for [Reloc2](https://github.com/chasewyric
 ## What it does
 
 - Search any address or place worldwide, type `lat, lon` directly, or tap the map to drop a pin
-- **This iPhone card + Auto-Configure**: reads the phone's model, iOS version, Wi-Fi/Tailscale addresses and system proxy, reports whether the iOS version still works with Reloc2, picks the server address that matches the phone's network, connects, and checks the Wi-Fi proxy setting
+- **Drag the pin** to fine-tune the spot: while dragging, the map is frozen, the pin enlarges and follows your finger, and its coordinates update live; releasing looks up the address under the pin
+- **This iPhone card + Auto-Configure**: reads the phone's model, iOS version, Wi-Fi/Tailscale addresses and system proxy, reports whether the iOS version still works with Reloc2, picks the server address that matches the phone's network, connects, and checks the Wi-Fi proxy setting. It **runs automatically every time the app opens** and retries by itself when the app returns to the foreground after the server was unreachable — no setup taps needed
 - Polished, system-native interface (light and dark mode, iPhone, iOS 17+)
 - Accuracy and random-offset controls that map to the server's `acc` and `randomRadius` parameters
 - **Set Location**, **Restore Real Location**, and a live "Live on the server" card showing what the server is currently reporting
 - Built-in setup guide covering the proxy, the location refresh trick, and cleanup
 - Remembers the server address and tuning values between launches
 
-## Preconfigured for this setup (v1.0.1)
+## Preconfigured for this setup (v1.0.2)
 
 This build is pre-set for the owner's devices and network:
 
 - **Phone:** iPhone 18 Pro Max (6.9-inch, iOS 27; model identifiers `iPhone19,3` and `iPhone19,7`). It stays compatible with Reloc2 while iOS is below 27.3.1; the app shows "Compatible" or "Not supported" based on the real iOS version it reads at runtime.
-- **Computer:** `PCPERSONAL`, running the Reloc2 server. A ready-to-run copy with a launcher (`Start Reloc Server.cmd`) lives in the sibling `RelocServer` folder on the PC, outside this repo.
+- **Computer:** `PCPERSONAL`, running the Reloc2 server. A ready-to-run copy with a launcher lives in the sibling `RelocServer` folder on the PC, outside this repo. A Windows scheduled task (**Reloc Server**) starts it hidden at every sign-in and the firewall ports 8463/8464 are already open — see [Server auto-start for this PC](#server-auto-start-for-this-pc).
 - **Default server address:** `192.168.0.162:8464` (this PC's Wi-Fi address on Wyrick Wi-Fi 6/7).
 - **Automatic fallbacks:** `192.168.1.114:8464` (this PC's Ethernet address on Wyrick StarLink) and `100.108.91.0:8464` (Tailscale). Whichever address answers is saved; **Auto-Configure This iPhone** also prefers the candidate on the same subnet as the phone's own IP.
 - **Wi-Fi proxy to enter on the iPhone:** `192.168.0.162:8463` on Wyrick Wi-Fi 6/7, or `192.168.1.114:8463` on Wyrick StarLink.
@@ -77,19 +78,31 @@ Sign and install `Reloc-unsigned.ipa` with a sideloading tool such as **Sideload
 
 ## Using it
 
-1. **Start the server.** Follow the [Reloc2 README](https://github.com/chasewyrick/Reloc2): build it with Go (`go build -o reloc-revived .`) and run it on a computer connected to the same Wi‑Fi as the iPhone. The terminal prints the computer's IP address and the ports.
-2. **Configure the Wi‑Fi proxy on the iPhone.** Settings → Wi‑Fi → ⓘ next to your network → Configure Proxy → Manual:
-   - Server: your computer's IP address
-   - Port: `8463`
-   - Authentication: off
+1. **Server.** On this PC nothing needs to be started by hand: the **Reloc Server** scheduled task launches the server hidden at every sign-in and the firewall is already open (see [Server auto-start for this PC](#server-auto-start-for-this-pc)). On a different computer, follow the [Reloc2 README](https://github.com/chasewyrick/Reloc2): build it with Go (`go build -o reloc-revived .`) and run it there.
+2. **Configure the Wi-Fi proxy on the iPhone (once).** Settings → Wi-Fi → ⓘ next to your network → Configure Proxy → Manual:
+   - On **Wyrick Wi-Fi 6/7**: Server `192.168.0.162`, Port `8463`, Authentication off
+   - On **Wyrick StarLink**: Server `192.168.1.114`, Port `8463`, Authentication off
 
-   Turn off VPN and iCloud Private Relay while using Reloc.
-3. **Connect the app.** Open Reloc, enter `<computer-ip>:8464` in the server field, and tap **Connect**. A green "Server connected" means the app reached Reloc. (If the server already has a location saved, it appears on the map.)
-4. **Pick a place.** Search for an address and choose a result, type `lat, lon`, or tap the map. Adjust **Accuracy** and **Random offset** if you want, then tap **Set Location**.
+   iOS remembers this per network. Turn off VPN and iCloud Private Relay while using Reloc.
+3. **Open the app.** Reloc auto-configures itself on launch: it reads the device, picks the matching server address, connects, and saves it — no Connect tap needed. The **Auto-Configure This iPhone** button re-runs it manually at any time.
+4. **Pick a place.** Search for an address, type `lat, lon`, tap the map to drop a pin, or **drag the pin** to fine-tune it. Adjust **Accuracy** and **Random offset** if you want, then tap **Set Location**.
 5. **Refresh location on the iPhone.** Turn Location Services off → turn Airplane Mode on (make sure Wi‑Fi and Bluetooth are off) → wait about 10 seconds → turn Airplane Mode off → wait for the proxy to reconnect → turn Location Services back on. The new position is picked up by apps that use network location.
 6. **When finished.** Tap **Restore Real Location** in the app, and set Configure Proxy back to **Off** in Wi‑Fi settings.
 
 The same steps are available inside the app from the **?** button.
+
+### Server auto-start for this PC
+
+The sibling `RelocServer` folder (not part of this repo) holds the Windows server and its installer:
+
+- `reloc-revived.exe` — Reloc2 server built from the `Reloc2` folder.
+- `Install Auto-Start.cmd` — one-time Administrator installer. It allows inbound TCP 8463/8464 in Windows Firewall, registers the **Reloc Server** scheduled task (runs `server-autostart.ps1` hidden at every sign-in with highest privileges), and starts it immediately.
+- `Start Reloc Server.cmd` — manual windowed start for troubleshooting; `Stop Reloc Server.cmd` — stop the server.
+- `reloc-server.err.log` — log written by the hidden server.
+
+After that one-time install the server needs no attention: signing in to Windows starts it, and the launcher passes the PC's current Wi-Fi IP each time. The iPhone keeps its Wi-Fi proxy setting per network and the app auto-configures on launch, so everyday use is just: open Reloc → search or tap/drag the pin → Set Location.
+
+If the PC's Wi-Fi IP ever changes, the server side follows automatically; the iPhone proxy entry still contains the old IP in that case, so update the proxy server field in Wi-Fi settings and type `<new-ip>:8464` in the app (it is saved).
 
 ## How it talks to Reloc2
 

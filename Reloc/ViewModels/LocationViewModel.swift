@@ -67,6 +67,7 @@ final class LocationViewModel: ObservableObject {
     // MARK: - Map selection
 
     @Published var selectedCoordinate: CLLocationCoordinate2D?
+    @Published var isDraggingPin = false
     @Published var placeTitle = ""
     @Published var placeSubtitle = ""
     @Published var cameraPosition: MapCameraPosition = .region(MKCoordinateRegion(
@@ -102,9 +103,15 @@ final class LocationViewModel: ObservableObject {
         refreshDeviceInfo()
         guard !hasPerformedInitialCheck else { return }
         hasPerformedInitialCheck = true
-        if !serverAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            await checkConnection()
-        }
+        // Configure automatically on every launch; no setup taps needed.
+        await autoConfigure()
+    }
+
+    /// True when a previous attempt failed and the app should retry by itself
+    /// (for example after the user returns from changing the Wi-Fi proxy).
+    var shouldAutoReconnect: Bool {
+        if case .offline = connectionState { return true }
+        return false
     }
 
     // MARK: - Device details & auto-setup
@@ -126,8 +133,19 @@ final class LocationViewModel: ObservableObject {
         let info = DeviceInspector.inspect()
         deviceInfo = info
 
+        // Try the address currently in the field first (so a manual choice is
+        // kept), then the candidates ordered for this iPhone's network.
+        var candidates: [String] = []
+        let currentAddress = serverAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !currentAddress.isEmpty {
+            candidates.append(currentAddress)
+        }
+        for address in DeviceInspector.orderedServerAddresses(for: info) where !candidates.contains(address) {
+            candidates.append(address)
+        }
+
         var connected: (address: String, current: SavedLocation?)?
-        for address in DeviceInspector.orderedServerAddresses(for: info) {
+        for address in candidates {
             guard let baseURL = RelocClient.baseURL(from: address) else { continue }
             do {
                 let current = try await RelocClient(baseURL: baseURL).currentLocation()
@@ -262,6 +280,8 @@ final class LocationViewModel: ObservableObject {
     // MARK: - Map
 
     func dropPin(at coordinate: CLLocationCoordinate2D) {
+        guard Self.isValid(coordinate) else { return }
+        isDraggingPin = false
         searchResults = []
         searchMessage = nil
         reverseGeocodeTask?.cancel()
@@ -269,6 +289,37 @@ final class LocationViewModel: ObservableObject {
         placeTitle = coordinate.relocText
         placeSubtitle = "Dropped pin"
         statusNote = nil
+        reverseGeocode(coordinate)
+    }
+
+    /// Called once when a drag on the pin is recognised.
+    func beginDraggingPin() {
+        guard !isDraggingPin else { return }
+        isDraggingPin = true
+        reverseGeocodeTask?.cancel()
+        searchResults = []
+        searchMessage = nil
+        statusNote = nil
+    }
+
+    /// Called continuously while the pin is dragged across the map.
+    func dragPin(to coordinate: CLLocationCoordinate2D) {
+        guard Self.isValid(coordinate) else { return }
+        if !isDraggingPin {
+            beginDraggingPin()
+        }
+        selectedCoordinate = coordinate
+        placeTitle = coordinate.relocText
+        placeSubtitle = "Release to look up this spot"
+    }
+
+    /// Called when the finger lifts; looks up the address under the pin.
+    func finishDraggingPin() {
+        guard isDraggingPin else { return }
+        isDraggingPin = false
+        guard let coordinate = selectedCoordinate else { return }
+        placeTitle = coordinate.relocText
+        placeSubtitle = "Dropped pin"
         reverseGeocode(coordinate)
     }
 
@@ -386,6 +437,12 @@ final class LocationViewModel: ObservableObject {
     }
 
     // MARK: - Helpers
+
+    private static func isValid(_ coordinate: CLLocationCoordinate2D) -> Bool {
+        coordinate.latitude.isFinite && coordinate.longitude.isFinite
+            && (-90.0...90.0).contains(coordinate.latitude)
+            && (-180.0...180.0).contains(coordinate.longitude)
+    }
 
     /// Accepts "lat, lon" typed directly into the search field.
     private static func parseCoordinate(_ text: String) -> CLLocationCoordinate2D? {

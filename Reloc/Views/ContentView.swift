@@ -8,6 +8,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var model = LocationViewModel()
     @State private var showGuide = false
+    @State private var mapInteractionModes: MapInteractionModes = .all
 
     var body: some View {
         NavigationStack {
@@ -59,8 +60,10 @@ struct ContentView: View {
                 await model.onAppear()
             }
             .onChange(of: scenePhase) { _, newPhase in
-                if newPhase == .active {
-                    model.refreshDeviceInfo()
+                guard newPhase == .active else { return }
+                model.refreshDeviceInfo()
+                if model.shouldAutoReconnect {
+                    Task { await model.autoConfigure() }
                 }
             }
         }
@@ -136,7 +139,7 @@ struct ContentView: View {
             .controlSize(.large)
             .disabled(model.isAutoConfiguring)
 
-            Text(model.autoSetupNote ?? "Reads this iPhone's model, iOS version and network, picks the right server address, and connects.")
+            Text(model.autoSetupNote ?? "Runs automatically when the app opens: reads this iPhone's model, iOS version and network, picks the right server address, and connects.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -378,19 +381,10 @@ struct ContentView: View {
 
     private var mapCard: some View {
         MapReader { proxy in
-            Map(position: $model.cameraPosition) {
+            Map(position: $model.cameraPosition, interactionModes: mapInteractionModes) {
                 if let coordinate = model.selectedCoordinate {
                     Annotation("Selected location", coordinate: coordinate) {
-                        ZStack {
-                            Circle()
-                                .fill(Color.accentColor.opacity(0.22))
-                                .frame(width: 46, height: 46)
-                            Circle()
-                                .fill(Color.accentColor)
-                                .frame(width: 22, height: 22)
-                                .overlay(Circle().stroke(Color.white, lineWidth: 3))
-                                .shadow(color: Color.black.opacity(0.25), radius: 3, x: 0, y: 1)
-                        }
+                        pinView
                     }
                 }
             }
@@ -399,11 +393,35 @@ struct ContentView: View {
                     model.dropPin(at: coordinate)
                 }
             }
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .local)
+                    .onChanged { drag in
+                        if !model.isDraggingPin {
+                            guard let coordinate = model.selectedCoordinate,
+                                  let pinPoint = proxy.convert(coordinate, to: .local),
+                                  pinTouchRect(at: pinPoint).contains(drag.startLocation) else {
+                                return
+                            }
+                            // Freeze the map so the drag moves only the pin.
+                            mapInteractionModes = []
+                            model.beginDraggingPin()
+                        }
+                        if let coordinate = proxy.convert(drag.location, from: .local) {
+                            model.dragPin(to: coordinate)
+                        }
+                    }
+                    .onEnded { _ in
+                        if model.isDraggingPin {
+                            mapInteractionModes = .all
+                            model.finishDraggingPin()
+                        }
+                    }
+            )
         }
-        .frame(height: 300)
+        .frame(height: 320)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(alignment: .topLeading) {
-            Label("Tap the map to drop a pin", systemImage: "hand.tap")
+            Label(mapHintText, systemImage: "hand.tap")
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.primary)
                 .padding(.horizontal, 10)
@@ -412,7 +430,44 @@ struct ContentView: View {
                 .padding(10)
                 .allowsHitTesting(false)
         }
+        .overlay(alignment: .bottomLeading) {
+            if let coordinate = model.selectedCoordinate {
+                Text(coordinate.relocText)
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(10)
+                    .allowsHitTesting(false)
+            }
+        }
         .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
+    }
+
+    private var pinView: some View {
+        ZStack {
+            Circle()
+                .fill(Color.accentColor.opacity(model.isDraggingPin ? 0.30 : 0.22))
+                .frame(width: model.isDraggingPin ? 58 : 46, height: model.isDraggingPin ? 58 : 46)
+            Circle()
+                .fill(Color.accentColor)
+                .frame(width: model.isDraggingPin ? 26 : 22, height: model.isDraggingPin ? 26 : 22)
+                .overlay(Circle().stroke(Color.white, lineWidth: 3))
+                .shadow(color: Color.black.opacity(0.25), radius: 3, x: 0, y: 1)
+        }
+        .frame(width: 64, height: 64)
+        .animation(.easeInOut(duration: 0.15), value: model.isDraggingPin)
+    }
+
+    private func pinTouchRect(at point: CGPoint) -> CGRect {
+        CGRect(x: point.x - 36, y: point.y - 36, width: 72, height: 72)
+    }
+
+    private var mapHintText: String {
+        if model.isDraggingPin { return "Release to set this spot" }
+        if model.selectedCoordinate == nil { return "Tap the map to drop a pin" }
+        return "Drag the pin to fine-tune"
     }
 
     // MARK: - Selection summary
@@ -428,7 +483,7 @@ struct ContentView: View {
                     .font(.headline)
                     .lineLimit(2)
                 Text(model.selectedCoordinate == nil
-                     ? "Search for an address above or tap the map to choose a location."
+                     ? "Search for an address above, or tap the map to drop a pin and drag it to fine-tune."
                      : model.placeSubtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)

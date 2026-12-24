@@ -19,7 +19,7 @@ struct SetupGuideView: View {
                     stepCard(
                         4,
                         "Pick a place and set it",
-                        "Search for an address (or tap the map), adjust accuracy if you like, then tap Set Location."
+                        "Search for an address, or tap the map to drop a pin and drag the pin to fine-tune it. Adjust accuracy if you like, then tap Set Location."
                     )
                     stepCard(
                         5,
