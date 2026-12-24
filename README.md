@@ -43,13 +43,15 @@ The auto-configure feature only uses data a sandboxed iOS app is allowed to read
 
 ### Download the prebuilt IPA
 
-The latest build (auto-configuring + draggable pin + saved places + refresh timer) is attached to the [v1.0.3 release](https://github.com/chasewyrick/RelocApp/releases/latest):
+The latest unsigned build is attached to the [v1.0.4 release](https://github.com/chasewyrick/RelocApp/releases/latest):
 
-- Direct download: [`Reloc-unsigned.ipa`](https://github.com/chasewyrick/RelocApp/releases/download/v1.0.3/Reloc-unsigned.ipa) (573,354 bytes)
-- SHA-256: `36a2060475b1aada879f3b32e61736160699ccd0d17e71a4b333ac278cea3d09`
-- Or open the repository → **Releases** → **Reloc 1.0.3 - saved places + refresh timer (unsigned IPA)** → download `Reloc-unsigned.ipa`.
+- Direct download: [`Reloc-unsigned.ipa`](https://github.com/chasewyrick/RelocApp/releases/download/v1.0.4/Reloc-unsigned.ipa) (573,844 bytes)
+- SHA-256: `54953c27bfb4d21e257656df782d46f1d6d110994855cf93a4b0f9358de65ac1`
+- Or open the repository → **Releases** → **Reloc 1.0.4 - TestFlight-ready (unsigned IPA)** → download `Reloc-unsigned.ipa`.
 
-v1.0.0, v1.0.1 and v1.0.2 remain available under their own tags for reference.
+v1.0.0 through v1.0.3 remain available under their own tags for reference.
+
+**Prefer TestFlight:** build `1.0.4 (1)` is already processed and waiting in TestFlight — see [Install via TestFlight](#install-via-testflight-90-day-apple-signed-builds).
 
 The IPA is **unsigned** so it can be built without an Apple Developer account. It has to be signed before iOS will install it (see below).
 
@@ -83,10 +85,13 @@ Sign and install `Reloc-unsigned.ipa` with a sideloading tool such as **Sideload
 
 Everything needed to upload to TestFlight is already configured: the bundle ID `com.chasewyrick.reloc` is registered, the App Store Connect app **Reloc Controller** exists (the name "Reloc" was already taken on the App Store; the home-screen name stays "Reloc"), and the four App Store Connect secrets are set on this repository.
 
-1. Open the repository → **Actions** → **Upload to TestFlight** → **Run workflow** (or `gh workflow run testflight.yml -R chasewyrick/RelocApp`).
-2. Wait for the green check, then 5–15 minutes for Apple to process the build.
-3. In App Store Connect → **Reloc Controller** → **TestFlight** → **Internal Testing**, create a group, add `chasewyrick@icloud.com`, and assign the build to the group.
-4. Install **TestFlight** from the App Store on the iPhone, accept the invite, and install **Reloc Controller**.
+**Current TestFlight state:** build `1.0.4 (1)` was archived with App Store distribution signing, uploaded, processed (`VALID`), and assigned to the internal group **Reloc Testers**. `chasewyrick@icloud.com` is on that group with status *Invited*.
+
+1. On the iPhone, install **TestFlight** from the App Store and sign in with `chasewyrick@icloud.com`.
+2. Accept the invite email / notification (or open TestFlight → **Redeem**), then install **Reloc Controller**.
+3. For future builds: **Actions → Upload to TestFlight → Run workflow**. The internal group has automatic distribution enabled, so new Xcode-distributed builds are delivered to its testers automatically; if a build does not appear, open the group → **Builds** and add it manually.
+
+To re-run the full pipeline manually: repository → **Actions** → **Upload to TestFlight** → **Run workflow** (or `gh workflow run testflight.yml -R chasewyrick/RelocApp`), then wait for the green check and 5–15 minutes of Apple processing.
 
 TestFlight builds are signed by Apple and last 90 days without re-signing. See **[TESTFLIGHT.md](TESTFLIGHT.md)** for details, credential rotation, and troubleshooting.
 

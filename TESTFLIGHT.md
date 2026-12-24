@@ -1,6 +1,6 @@
 # Pushing Reloc to TestFlight
 
-> **Status for this repo:** the one-time setup is already done — bundle ID `com.chasewyrick.reloc` is registered, the App Store Connect app **Reloc Controller** (`id 6851807336`) exists, and the App Store Connect team key `YF3NHR2LG7` (Admin) is stored as the four repository secrets the workflow expects. **To upload a build, just run Actions → Upload to TestFlight → Run workflow** (or `gh workflow run testflight.yml -R chasewyrick/RelocApp`). The steps below are kept for reference and for rotating credentials later.
+> **Status for this repo:** the one-time setup is already done — bundle ID `com.chasewyrick.reloc` is registered, the App Store Connect app **Reloc Controller** (`id 6851807336`) exists, the App Store Connect team key `YF3NHR2LG7` (Admin) is stored as the four repository secrets the workflow expects, and build **1.0.4 (1)** is processed (`VALID`) and assigned to the internal group **Reloc Testers** with `chasewyrick@icloud.com` invited. On the iPhone, install TestFlight, sign in with that Apple ID, accept the invite, and install Reloc Controller. The steps below are kept for reference and for rotating credentials later.
 
 TestFlight is Apple's beta distribution service. Uploading to it requires a **paid Apple Developer Program membership** and **App Store Connect access** tied to your Apple ID. Those credentials are not stored on this PC or in this repo, so the actual upload has to be triggered by you — everything else is ready and automated in `.github/workflows/testflight.yml`.
 
