@@ -3,6 +3,7 @@ import CoreLocation
 import Foundation
 import MapKit
 import SwiftUI
+import UIKit
 
 @MainActor
 final class LocationViewModel: ObservableObject {
@@ -27,6 +28,7 @@ final class LocationViewModel: ObservableObject {
         static let serverAddress = "reloc.serverAddress"
         static let accuracy = "reloc.accuracy"
         static let randomRadius = "reloc.randomRadius"
+        static let savedPlaces = "reloc.savedPlaces"
     }
 
     // MARK: - Persisted settings
@@ -75,6 +77,10 @@ final class LocationViewModel: ObservableObject {
         span: MKCoordinateSpan(latitudeDelta: 105.0, longitudeDelta: 105.0)
     ))
 
+    // MARK: - Saved places
+
+    @Published var savedPlaces: [SavedPlace] = []
+
     // MARK: - Search
 
     @Published var searchQuery = ""
@@ -95,6 +101,11 @@ final class LocationViewModel: ObservableObject {
 
         let storedRadius = defaults.double(forKey: Keys.randomRadius)
         randomRadius = min(1000, max(0, storedRadius))
+
+        if let data = defaults.data(forKey: Keys.savedPlaces),
+           let storedPlaces = try? JSONDecoder().decode([SavedPlace].self, from: data) {
+            savedPlaces = storedPlaces
+        }
     }
 
     // MARK: - Lifecycle
@@ -289,6 +300,7 @@ final class LocationViewModel: ObservableObject {
         placeTitle = coordinate.relocText
         placeSubtitle = "Dropped pin"
         statusNote = nil
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         reverseGeocode(coordinate)
     }
 
@@ -296,6 +308,7 @@ final class LocationViewModel: ObservableObject {
     func beginDraggingPin() {
         guard !isDraggingPin else { return }
         isDraggingPin = true
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         reverseGeocodeTask?.cancel()
         searchResults = []
         searchMessage = nil
@@ -317,10 +330,52 @@ final class LocationViewModel: ObservableObject {
     func finishDraggingPin() {
         guard isDraggingPin else { return }
         isDraggingPin = false
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         guard let coordinate = selectedCoordinate else { return }
         placeTitle = coordinate.relocText
         placeSubtitle = "Dropped pin"
         reverseGeocode(coordinate)
+    }
+
+    /// Re-centers the map on the current pin.
+    func recenterOnSelection() {
+        guard let coordinate = selectedCoordinate else { return }
+        moveCamera(to: coordinate, span: 0.08)
+    }
+
+    // MARK: - Saved places
+
+    /// Bookmarks the current pin, optionally under a custom name.
+    func saveCurrentPlace(named rawName: String) {
+        guard let coordinate = selectedCoordinate else { return }
+        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fallbackName = placeTitle.isEmpty ? coordinate.relocText : placeTitle
+        let place = SavedPlace(
+            id: UUID(),
+            name: trimmed.isEmpty ? fallbackName : trimmed,
+            subtitle: placeSubtitle,
+            latitude: coordinate.latitude,
+            longitude: coordinate.longitude
+        )
+        savedPlaces.insert(place, at: 0)
+        persistSavedPlaces()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        statusNote = StatusNote(text: "Saved to your places. Tap it any time to reuse it.", isError: false)
+    }
+
+    func openSavedPlace(_ place: SavedPlace) {
+        choose(place.placeResult)
+    }
+
+    func removeSavedPlace(_ place: SavedPlace) {
+        savedPlaces.removeAll { $0.id == place.id }
+        persistSavedPlaces()
+    }
+
+    private func persistSavedPlaces() {
+        if let data = try? JSONEncoder().encode(savedPlaces) {
+            UserDefaults.standard.set(data, forKey: Keys.savedPlaces)
+        }
     }
 
     private func showSavedLocationOnMap(_ saved: SavedLocation) {
@@ -392,11 +447,13 @@ final class LocationViewModel: ObservableObject {
                 )
                 savedLocation = saved
                 connectionState = .online
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
                 statusNote = StatusNote(
-                    text: "Location set on the server. Refresh location on your iPhone to apply it.",
+                    text: "Location set on the server. Tap Refresh Location on your iPhone to apply it.",
                     isError: false
                 )
             } catch {
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
                 if error is URLError {
                     connectionState = .offline(Self.friendlyMessage(for: error))
                 }
@@ -423,11 +480,13 @@ final class LocationViewModel: ObservableObject {
                 try await RelocClient(baseURL: baseURL).clearLocation()
                 savedLocation = nil
                 connectionState = .online
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
                 statusNote = StatusNote(
                     text: "Spoofing stopped. The server is passing through your real location again.",
                     isError: false
                 )
             } catch {
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
                 if error is URLError {
                     connectionState = .offline(Self.friendlyMessage(for: error))
                 }

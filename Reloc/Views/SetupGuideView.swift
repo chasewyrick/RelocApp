@@ -24,7 +24,7 @@ struct SetupGuideView: View {
                     stepCard(
                         5,
                         "Refresh location on your iPhone",
-                        "Turn Location Services off, switch Airplane Mode on (make sure Wi-Fi and Bluetooth stay off), wait about 10 seconds, switch Airplane Mode off, wait for the proxy to reconnect, then turn Location Services back on."
+                        "After Set Location, tap Refresh Location on the main screen. It shows the steps and a 10-second timer: turn Location Services off, switch Airplane Mode on (make sure Wi-Fi and Bluetooth stay off), wait, switch Airplane Mode off, wait for Wi-Fi to reconnect, then turn Location Services back on."
                     )
                     stepCard(
                         6,

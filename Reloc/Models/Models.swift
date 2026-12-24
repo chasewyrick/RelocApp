@@ -26,6 +26,23 @@ struct SavedLocation: Equatable {
     }
 }
 
+/// A bookmarked location the user can jump back to later.
+struct SavedPlace: Identifiable, Codable, Equatable {
+    let id: UUID
+    let name: String
+    let subtitle: String
+    let latitude: Double
+    let longitude: Double
+
+    var coordinate: CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+
+    var placeResult: PlaceResult {
+        PlaceResult(title: name, subtitle: subtitle, coordinate: coordinate)
+    }
+}
+
 /// One row in the address search results.
 struct PlaceResult: Identifiable {
     let id = UUID()

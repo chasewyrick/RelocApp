@@ -8,6 +8,9 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var model = LocationViewModel()
     @State private var showGuide = false
+    @State private var showRefreshGuide = false
+    @State private var showSavePrompt = false
+    @State private var saveNameDraft = ""
     @State private var mapInteractionModes: MapInteractionModes = .all
 
     var body: some View {
@@ -19,6 +22,9 @@ struct ContentView: View {
                     searchCard
                     mapCard
                     selectionSummary
+                    if !model.savedPlaces.isEmpty {
+                        savedPlacesCard
+                    }
                     tuningCard
                     actionCard
                 }
@@ -42,6 +48,9 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showGuide) {
                 SetupGuideView()
+            }
+            .sheet(isPresented: $showRefreshGuide) {
+                RefreshGuideView()
             }
             .alert(
                 model.alert?.title ?? "Notice",
@@ -442,6 +451,22 @@ struct ContentView: View {
                     .allowsHitTesting(false)
             }
         }
+        .overlay(alignment: .bottomTrailing) {
+            if model.selectedCoordinate != nil && !model.isDraggingPin {
+                Button {
+                    model.recenterOnSelection()
+                } label: {
+                    Image(systemName: "location.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 38, height: 38)
+                        .background(.regularMaterial, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .padding(10)
+                .accessibilityLabel("Center map on pin")
+            }
+        }
         .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
     }
 
@@ -496,6 +521,103 @@ struct ContentView: View {
                 }
             }
             Spacer(minLength: 0)
+            if model.selectedCoordinate != nil {
+                Button {
+                    if let coordinate = model.selectedCoordinate, model.placeTitle != coordinate.relocText {
+                        saveNameDraft = model.placeTitle
+                    } else {
+                        saveNameDraft = ""
+                    }
+                    showSavePrompt = true
+                } label: {
+                    Image(systemName: "bookmark")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 36, height: 36)
+                        .background(Color.accentColor.opacity(0.12), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Save this place")
+            }
+        }
+        .cardStyle()
+        .contextMenu {
+            if let coordinate = model.selectedCoordinate {
+                Button {
+                    UIPasteboard.general.string = coordinate.relocText
+                } label: {
+                    Label("Copy Coordinates", systemImage: "doc.on.doc")
+                }
+            }
+        }
+        .alert("Save This Place", isPresented: $showSavePrompt) {
+            TextField("Name (optional)", text: $saveNameDraft)
+            Button("Save") {
+                model.saveCurrentPlace(named: saveNameDraft)
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Give this location a short name so you can jump back to it later. Leave it empty to use the current title.")
+        }
+    }
+
+    // MARK: - Saved places
+
+    private var savedPlacesCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "bookmark.fill")
+                    .foregroundStyle(Color.accentColor)
+                Text("Saved Places")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text("\(model.savedPlaces.count)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            VStack(spacing: 0) {
+                ForEach(model.savedPlaces) { place in
+                    HStack(spacing: 8) {
+                        Button {
+                            model.openSavedPlace(place)
+                        } label: {
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: "mappin.circle.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(Color.accentColor)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(place.name)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Text(place.subtitle)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.vertical, 8)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        Button(role: .destructive) {
+                            model.removeSavedPlace(place)
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(.footnote)
+                                .foregroundStyle(Color.secondary)
+                                .frame(width: 36, height: 36)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Delete \(place.name)")
+                    }
+                    if place.id != model.savedPlaces.last?.id {
+                        Divider()
+                    }
+                }
+            }
         }
         .cardStyle()
     }
@@ -600,6 +722,17 @@ struct ContentView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
 
+            Button {
+                showRefreshGuide = true
+            } label: {
+                Label("Refresh Location on iPhone", systemImage: "airplane")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 2)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+
             Button(role: .destructive) {
                 model.restoreRealLocation()
             } label: {
@@ -612,7 +745,7 @@ struct ContentView: View {
             .controlSize(.large)
             .disabled(model.isBusy || trimmedAddress.isEmpty || model.savedLocation == nil)
 
-            Text("After changing the server location, refresh location on your iPhone to apply it. The setup guide has the exact steps.")
+            Text("After setting a location, tap Refresh Location on your iPhone. It walks through the Airplane Mode routine with a 10-second timer.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.leading)

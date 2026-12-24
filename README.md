@@ -11,11 +11,14 @@ A small, native SwiftUI companion app for [Reloc2](https://github.com/chasewyric
 - **This iPhone card + Auto-Configure**: reads the phone's model, iOS version, Wi-Fi/Tailscale addresses and system proxy, reports whether the iOS version still works with Reloc2, picks the server address that matches the phone's network, connects, and checks the Wi-Fi proxy setting. It **runs automatically every time the app opens** and retries by itself when the app returns to the foreground after the server was unreachable — no setup taps needed
 - Polished, system-native interface (light and dark mode, iPhone, iOS 17+)
 - Accuracy and random-offset controls that map to the server's `acc` and `randomRadius` parameters
+- **Saved Places**: bookmark the current pin with a custom name (or its address), jump back to it with one tap, and delete places you no longer need — stored on the iPhone
+- **Refresh Location assistant**: step-by-step sheet with a 10-second countdown timer and haptic feedback for the Airplane Mode refresh routine
+- **Map conveniences**: one-tap recenter on the pin, live coordinate readout, copy coordinates from the context menu, and haptic feedback on drop, drag and set
 - **Set Location**, **Restore Real Location**, and a live "Live on the server" card showing what the server is currently reporting
 - Built-in setup guide covering the proxy, the location refresh trick, and cleanup
-- Remembers the server address and tuning values between launches
+- Remembers the server address, saved places and tuning values between launches
 
-## Preconfigured for this setup (v1.0.2)
+## Preconfigured for this setup (v1.0.3)
 
 This build is pre-set for the owner's devices and network:
 
@@ -133,8 +136,9 @@ RelocApp/
 │   ├── Support/AppConfig.swift    # preconfigured server addresses + proxy hints
 │   ├── ViewModels/LocationViewModel.swift
 │   ├── Views/
-│   │   ├── ContentView.swift      # main screen (incl. This iPhone / Auto-Configure card)
-│   │   ├── SetupGuideView.swift   # in-app instructions
+│   │   ├── ContentView.swift      # main screen (device card, map/pin, saved places)
+│   │   ├── SetupGuideView.swift   # in-app setup instructions
+│   │   ├── RefreshGuideView.swift # refresh steps + 10-second timer
 │   │   └── ViewStyling.swift      # card style
 │   └── Assets.xcassets            # app icon + accent color
 ├── Reloc.xcodeproj                # Xcode 16 project (synchronized folders)
