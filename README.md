@@ -43,13 +43,13 @@ The auto-configure feature only uses data a sandboxed iOS app is allowed to read
 
 ### Download the prebuilt IPA
 
-The latest build (auto-configuring + draggable pin) is attached to the [v1.0.2 release](https://github.com/chasewyrick/RelocApp/releases/latest):
+The latest build (auto-configuring + draggable pin + saved places + refresh timer) is attached to the [v1.0.3 release](https://github.com/chasewyrick/RelocApp/releases/latest):
 
-- Direct download: [`Reloc-unsigned.ipa`](https://github.com/chasewyrick/RelocApp/releases/download/v1.0.2/Reloc-unsigned.ipa) (493,960 bytes)
-- SHA-256: `0061a55483d63704cc357d2d0b057298e872bc25c04d6582b00f0f45325e7a2b`
-- Or open the repository → **Releases** → **Reloc 1.0.2 - auto-config + draggable pin (unsigned IPA)** → download `Reloc-unsigned.ipa`.
+- Direct download: [`Reloc-unsigned.ipa`](https://github.com/chasewyrick/RelocApp/releases/download/v1.0.3/Reloc-unsigned.ipa) (573,354 bytes)
+- SHA-256: `36a2060475b1aada879f3b32e61736160699ccd0d17e71a4b333ac278cea3d09`
+- Or open the repository → **Releases** → **Reloc 1.0.3 - saved places + refresh timer (unsigned IPA)** → download `Reloc-unsigned.ipa`.
 
-v1.0.0 and v1.0.1 remain available under their own tags for reference.
+v1.0.0, v1.0.1 and v1.0.2 remain available under their own tags for reference.
 
 The IPA is **unsigned** so it can be built without an Apple Developer account. It has to be signed before iOS will install it (see below).
 
