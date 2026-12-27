@@ -18,6 +18,14 @@ A small, native SwiftUI companion app for [Reloc2](https://github.com/chasewyric
 - Built-in setup guide covering the proxy, the location refresh trick, and cleanup
 - Remembers the server address, saved places and tuning values between launches
 
+## What changed in 1.0.5
+
+- **Auto-Configure hardened:** derives the server host from the iPhone's configured Wi-Fi proxy when present, never overwrites the address field while you are editing it, blocks a parallel Connect tap during probing, and clears stale "configured" notes.
+- **Saved Places fixed:** saving the same spot updates the existing bookmark instead of duplicating it; "Dropped pin"-style subtitles become the real address once looked up; opening a saved place no longer types its nickname into the search field; the bookmark fills when the current pin is already saved and pre-fills its name.
+- **Map fixed:** dragging can no longer leave the map frozen if the app is interrupted; tapping the pin no longer resets its address; coordinate lookups keep the typed coordinates in the search field.
+- **Connection fixed:** one shared uncached HTTP session with faster 4-second timeouts; late Set/Restore replies after an address change are ignored; the error message now mentions the Local Network permission.
+- **Layout polish:** device-detail rows wrap titles and scale values on narrower iPhones, the compatibility badge no longer squeezes the model name, the server status can show three lines, and the Setup Guide gains an **Open iOS Settings** button.
+
 ## Preconfigured for this setup (v1.0.5)
 
 This build is pre-set for the owner's devices and network:
@@ -43,15 +51,15 @@ The auto-configure feature only uses data a sandboxed iOS app is allowed to read
 
 ### Download the prebuilt IPA
 
-The latest unsigned build is attached to the [v1.0.4 release](https://github.com/chasewyrick/RelocApp/releases/latest):
+The latest unsigned build is attached to the [v1.0.5 release](https://github.com/chasewyrick/RelocApp/releases/latest):
 
-- Direct download: [`Reloc-unsigned.ipa`](https://github.com/chasewyrick/RelocApp/releases/download/v1.0.4/Reloc-unsigned.ipa) (573,844 bytes)
-- SHA-256: `54953c27bfb4d21e257656df782d46f1d6d110994855cf93a4b0f9358de65ac1`
-- Or open the repository → **Releases** → **Reloc 1.0.4 - TestFlight-ready (unsigned IPA)** → download `Reloc-unsigned.ipa`.
+- Direct download: [`Reloc-unsigned.ipa`](https://github.com/chasewyrick/RelocApp/releases/download/v1.0.5/Reloc-unsigned.ipa) (592,081 bytes)
+- SHA-256: `79763a689edfcbbae6c1f02c831f3814574e897281457a902c189f704f536879`
+- Or open the repository → **Releases** → **Reloc 1.0.5 - bug-fix + auto-config update (unsigned IPA)** → download `Reloc-unsigned.ipa`.
 
-v1.0.0 through v1.0.3 remain available under their own tags for reference.
+v1.0.0 through v1.0.4 remain available under their own tags for reference.
 
-**Prefer TestFlight:** build `1.0.4 (1)` is already processed and waiting in TestFlight — see [Install via TestFlight](#install-via-testflight-90-day-apple-signed-builds).
+**Prefer TestFlight:** build `1.0.5 (2)` is processed and delivered to the internal group **Reloc Testers** — see [Install via TestFlight](#install-via-testflight-90-day-apple-signed-builds).
 
 The IPA is **unsigned** so it can be built without an Apple Developer account. It has to be signed before iOS will install it (see below).
 
@@ -85,7 +93,7 @@ Sign and install `Reloc-unsigned.ipa` with a sideloading tool such as **Sideload
 
 Everything needed to upload to TestFlight is already configured: the bundle ID `com.chasewyrick.reloc` is registered, the App Store Connect app **Reloc Controller** exists (the name "Reloc" was already taken on the App Store; the home-screen name stays "Reloc"), and the four App Store Connect secrets are set on this repository.
 
-**Current TestFlight state:** build `1.0.4 (1)` was archived with App Store distribution signing, uploaded, processed (`VALID`), and assigned to the internal group **Reloc Testers**. `chasewyrick@icloud.com` is on that group with status *Invited*.
+**Current TestFlight state:** build `1.0.5 (2)` was archived with App Store distribution signing, uploaded, processed (`VALID`), and delivered to the internal group **Reloc Testers** (build `1.0.4 (1)` remains there too). `chasewyrick@icloud.com` is on that group with status *Invited* — open TestFlight on the iPhone and install the newest build.
 
 1. On the iPhone, install **TestFlight** from the App Store and sign in with `chasewyrick@icloud.com`.
 2. Accept the invite email / notification (or open TestFlight → **Redeem**), then install **Reloc Controller**.
