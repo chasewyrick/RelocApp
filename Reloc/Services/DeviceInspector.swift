@@ -194,9 +194,22 @@ enum DeviceInspector {
     // MARK: - Server address selection
 
     /// Picks the server address that matches how this iPhone reaches the PC:
-    /// same subnet first, then Tailscale, then the configured default.
+    /// the host of the configured Wi-Fi proxy first, then the same subnet as
+    /// the iPhone, then Tailscale, then the configured default.
     static func preferredServerAddress(for info: DeviceInfo) -> String {
         let all = [AppConfig.defaultServerAddress] + AppConfig.fallbackServerAddresses
+
+        // 1. A configured Wi-Fi proxy points straight at the server host.
+        if let proxy = proxyParts(info.systemProxy) {
+            if let exact = all.first(where: { host(of: $0) == proxy.host }) {
+                return exact
+            }
+            if proxy.port == nil || proxy.port == 8463 {
+                return "\(proxy.host):8464"
+            }
+        }
+
+        // 2. A candidate on the iPhone's own subnet.
         if let localIP = info.localIP, let prefix = ipPrefix(localIP) {
             if let match = all.first(where: { address in
                 guard let host = host(of: address) else { return false }
@@ -205,6 +218,8 @@ enum DeviceInspector {
                 return match
             }
         }
+
+        // 3. Tailscale.
         if info.hasTailscale {
             if let tailscale = all.first(where: { address in
                 guard let host = host(of: address) else { return false }
@@ -213,6 +228,8 @@ enum DeviceInspector {
                 return tailscale
             }
         }
+
+        // 4. Configured default.
         return AppConfig.defaultServerAddress
     }
 
@@ -225,6 +242,18 @@ enum DeviceInspector {
             ordered.append(address)
         }
         return ordered
+    }
+
+    /// Splits a proxy string such as "192.168.0.162:8463" into host and port.
+    static func proxyParts(_ proxy: String?) -> (host: String, port: Int?)? {
+        guard let proxy = proxy?.trimmingCharacters(in: .whitespacesAndNewlines), !proxy.isEmpty else {
+            return nil
+        }
+        let withScheme = proxy.contains("://") ? proxy : "http://\(proxy)"
+        guard let url = URL(string: withScheme), let host = url.host, !host.isEmpty else {
+            return nil
+        }
+        return (host, url.port)
     }
 
     /// The proxy address (port 8463) on the same host as a server address.

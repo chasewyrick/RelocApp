@@ -23,17 +23,20 @@ enum RelocClientError: LocalizedError {
 ///   GET /reloc-settings/save?action=clear
 struct RelocClient {
     let baseURL: URL
-    private let session: URLSession
 
-    init(baseURL: URL) {
-        self.baseURL = baseURL
+    /// One shared, uncached session for every server call.
+    private static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 6
-        configuration.timeoutIntervalForResource = 10
+        configuration.timeoutIntervalForRequest = 4
+        configuration.timeoutIntervalForResource = 7
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.urlCache = nil
         configuration.waitsForConnectivity = false
-        self.session = URLSession(configuration: configuration)
+        return URLSession(configuration: configuration)
+    }()
+
+    init(baseURL: URL) {
+        self.baseURL = baseURL
     }
 
     /// Accepts "192.168.1.50", "192.168.1.50:8464" or a full http:// URL.
@@ -111,7 +114,7 @@ struct RelocClient {
         request.httpMethod = "GET"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await Self.session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw RelocClientError.invalidResponse
         }

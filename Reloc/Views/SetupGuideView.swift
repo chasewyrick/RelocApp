@@ -55,7 +55,7 @@ struct SetupGuideView: View {
     }
 
     private var connectStepDetail: String {
-        "Tap Auto-Configure This iPhone on the main screen. It reads the phone's model, iOS version and Wi-Fi network, picks the right server address, and connects automatically. You can also type an address and tap Connect."
+        "Reloc does this automatically every time it opens: it reads the phone's model, iOS version and Wi-Fi network, picks the right server address, and connects. To re-run it by hand, tap Auto-Configure This iPhone on the main screen."
     }
 
     private var introCard: some View {
@@ -94,10 +94,21 @@ struct SetupGuideView: View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Good to know", systemImage: "info.circle")
                 .font(.subheadline.weight(.semibold))
-            Text("• Reloc changes Wi-Fi and cellular (network) location, not GPS. Outdoors with a strong GPS signal, your iPhone may still show its real position.\n• Only iOS and iPadOS versions affected by CVE-2026-114015 can use the proxy. Devices that are already patched reject the connection.\n• The server has no built-in authentication. Only use it on a trusted Wi-Fi network or through a private VPN such as Tailscale.\n• Only change location on devices you own or are authorized to use.")
+            Text("• Reloc changes Wi-Fi and cellular (network) location, not GPS. Outdoors with a strong GPS signal, your iPhone may still show its real position.\n• Only iOS and iPadOS versions affected by CVE-2026-114015 can use the proxy. Devices that are already patched reject the connection.\n• If the app can't reach the server, open Settings → Privacy & Security → Local Network and make sure Reloc is allowed.\n• The server has no built-in authentication. Only use it on a trusted Wi-Fi network or through a private VPN such as Tailscale.\n• Only change location on devices you own or are authorized to use.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
+            Button {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+            } label: {
+                Label("Open iOS Settings", systemImage: "gearshape")
+                    .font(.footnote.weight(.semibold))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
         }
         .cardStyle()
     }

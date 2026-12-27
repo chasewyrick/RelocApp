@@ -40,6 +40,7 @@ final class LocationViewModel: ObservableObject {
                 connectionState = .idle
                 savedLocation = nil
                 statusNote = nil
+                autoSetupNote = nil
             }
         }
     }
@@ -137,8 +138,10 @@ final class LocationViewModel: ObservableObject {
     func autoConfigure() async {
         guard !isAutoConfiguring else { return }
         isAutoConfiguring = true
+        let startingAddress = serverAddress
         autoSetupNote = nil
         statusNote = nil
+        connectionState = .checking
         defer { isAutoConfiguring = false }
 
         let info = DeviceInspector.inspect()
@@ -147,7 +150,7 @@ final class LocationViewModel: ObservableObject {
         // Try the address currently in the field first (so a manual choice is
         // kept), then the candidates ordered for this iPhone's network.
         var candidates: [String] = []
-        let currentAddress = serverAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        let currentAddress = startingAddress.trimmingCharacters(in: .whitespacesAndNewlines)
         if !currentAddress.isEmpty {
             candidates.append(currentAddress)
         }
@@ -157,6 +160,8 @@ final class LocationViewModel: ObservableObject {
 
         var connected: (address: String, current: SavedLocation?)?
         for address in candidates {
+            // Stop probing if the user started editing the address by hand.
+            guard serverAddress == startingAddress else { return }
             guard let baseURL = RelocClient.baseURL(from: address) else { continue }
             do {
                 let current = try await RelocClient(baseURL: baseURL).currentLocation()
@@ -167,6 +172,9 @@ final class LocationViewModel: ObservableObject {
             }
         }
 
+        // Never overwrite an address the user typed while auto-configure was running.
+        guard serverAddress == startingAddress else { return }
+
         if let connected = connected {
             serverAddress = connected.address
             applyConnection(connected.current)
@@ -174,7 +182,7 @@ final class LocationViewModel: ObservableObject {
         } else {
             let best = DeviceInspector.preferredServerAddress(for: info)
             serverAddress = best
-            connectionState = .offline("Auto-configure couldn't reach the Reloc server. Start Reloc Server on your PC and make sure the iPhone is on the same Wi-Fi.")
+            connectionState = .offline("Auto-configure couldn't reach the Reloc server. Start Reloc Server on your PC and make sure the iPhone is on the same Wi-Fi network.")
             savedLocation = nil
             autoSetupNote = "No server answered. Saved the best address for this network: \(best)."
         }
@@ -188,6 +196,7 @@ final class LocationViewModel: ObservableObject {
             connectionState = .offline("Enter the server address shown in the Reloc server window.")
             return
         }
+        if isAutoConfiguring { return }
         if case .checking = connectionState { return }
         connectionState = .checking
         statusNote = nil
@@ -226,7 +235,8 @@ final class LocationViewModel: ObservableObject {
     }
 
     private func reachableFallback(excluding baseURL: URL) async -> (address: String, current: SavedLocation?)? {
-        for address in AppConfig.fallbackServerAddresses {
+        let info = deviceInfo ?? DeviceInspector.inspect()
+        for address in DeviceInspector.orderedServerAddresses(for: info) {
             guard let candidate = RelocClient.baseURL(from: address), candidate != baseURL else { continue }
             do {
                 let current = try await RelocClient(baseURL: candidate).currentLocation()
@@ -277,9 +287,16 @@ final class LocationViewModel: ObservableObject {
     }
 
     func choose(_ place: PlaceResult) {
+        presentPlace(place, updateSearchField: true)
+    }
+
+    private func presentPlace(_ place: PlaceResult, updateSearchField: Bool) {
         searchResults = []
         searchMessage = nil
-        searchQuery = place.title
+        if updateSearchField {
+            // Keep typed coordinates visible for a "lat, lon" lookup.
+            searchQuery = place.subtitle == place.coordinate.relocText ? place.subtitle : place.title
+        }
         reverseGeocodeTask?.cancel()
         selectedCoordinate = place.coordinate
         placeTitle = place.title
@@ -357,6 +374,8 @@ final class LocationViewModel: ObservableObject {
             latitude: coordinate.latitude,
             longitude: coordinate.longitude
         )
+        // Saving the same spot again refreshes that bookmark instead of duplicating it.
+        savedPlaces.removeAll { sameCoordinate($0.coordinate, coordinate) }
         savedPlaces.insert(place, at: 0)
         persistSavedPlaces()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -364,7 +383,7 @@ final class LocationViewModel: ObservableObject {
     }
 
     func openSavedPlace(_ place: SavedPlace) {
-        choose(place.placeResult)
+        presentPlace(place.placeResult, updateSearchField: false)
     }
 
     func removeSavedPlace(_ place: SavedPlace) {
@@ -378,9 +397,34 @@ final class LocationViewModel: ObservableObject {
         }
     }
 
+    private static let placeholderSubtitles: Set<String> = [
+        "", "Dropped pin", "Release to look up this spot", "Active location on the server"
+    ]
+
+    private func sameCoordinate(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Bool {
+        abs(a.latitude - b.latitude) < 0.0000001 && abs(a.longitude - b.longitude) < 0.0000001
+    }
+
+    /// Replaces "Dropped pin"-style placeholder text on bookmarks once the real
+    /// address for that spot has been looked up.
+    private func refreshSavedPlaceSubtitles(for coordinate: CLLocationCoordinate2D, subtitle: String) {
+        let resolved = subtitle.isEmpty ? coordinate.relocText : subtitle
+        var changed = false
+        for index in savedPlaces.indices
+        where sameCoordinate(savedPlaces[index].coordinate, coordinate)
+            && Self.placeholderSubtitles.contains(savedPlaces[index].subtitle) {
+            savedPlaces[index].subtitle = resolved
+            changed = true
+        }
+        if changed {
+            persistSavedPlaces()
+        }
+    }
+
     private func showSavedLocationOnMap(_ saved: SavedLocation) {
-        accuracy = min(200, max(5, Double(saved.accuracy)))
-        randomRadius = min(1000, max(0, saved.randomRadius))
+        // Snap server values to the slider steps so the thumbs never sit off-step.
+        accuracy = min(200, max(5, (Double(saved.accuracy) / 5).rounded() * 5))
+        randomRadius = min(1000, max(0, (saved.randomRadius / 25).rounded() * 25))
         reverseGeocodeTask?.cancel()
         selectedCoordinate = saved.coordinate
         placeTitle = saved.coordinateText
@@ -409,6 +453,7 @@ final class LocationViewModel: ObservableObject {
                   abs(current.longitude - coordinate.longitude) < 0.000001 else { return }
             self.placeTitle = place.title
             self.placeSubtitle = place.subtitle
+            self.refreshSavedPlaceSubtitles(for: coordinate, subtitle: place.subtitle)
         }
     }
 
@@ -445,6 +490,8 @@ final class LocationViewModel: ObservableObject {
                     accuracy: accuracyValue,
                     randomRadius: radiusValue
                 )
+                // Ignore a reply for an address the user has since replaced.
+                guard RelocClient.baseURL(from: serverAddress) == baseURL else { return }
                 savedLocation = saved
                 connectionState = .online
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -453,6 +500,7 @@ final class LocationViewModel: ObservableObject {
                     isError: false
                 )
             } catch {
+                guard RelocClient.baseURL(from: serverAddress) == baseURL else { return }
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
                 if error is URLError {
                     connectionState = .offline(Self.friendlyMessage(for: error))
@@ -478,6 +526,7 @@ final class LocationViewModel: ObservableObject {
             defer { isBusy = false }
             do {
                 try await RelocClient(baseURL: baseURL).clearLocation()
+                guard RelocClient.baseURL(from: serverAddress) == baseURL else { return }
                 savedLocation = nil
                 connectionState = .online
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -486,6 +535,7 @@ final class LocationViewModel: ObservableObject {
                     isError: false
                 )
             } catch {
+                guard RelocClient.baseURL(from: serverAddress) == baseURL else { return }
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
                 if error is URLError {
                     connectionState = .offline(Self.friendlyMessage(for: error))
@@ -523,9 +573,9 @@ final class LocationViewModel: ObservableObject {
         if let urlError = error as? URLError {
             switch urlError.code {
             case .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .networkConnectionLost:
-                return "Can't reach the server. Make sure Reloc Server is running and this iPhone is on the same Wi-Fi network."
+                return "Can't reach the server. Check that Reloc Server is running, the iPhone is on the same Wi-Fi, and Local Network is allowed for Reloc (Settings → Privacy & Security → Local Network)."
             case .timedOut:
-                return "The server took too long to respond. Check that the address is correct and the server is running."
+                return "The server didn't respond. Check that you're on the same Wi-Fi as the server and that its address hasn't changed."
             case .notConnectedToInternet:
                 return "This iPhone appears to be offline."
             case .appTransportSecurityRequiresSecureConnection:

@@ -69,7 +69,14 @@ struct ContentView: View {
                 await model.onAppear()
             }
             .onChange(of: scenePhase) { _, newPhase in
-                guard newPhase == .active else { return }
+                guard newPhase == .active else {
+                    // If the app is interrupted mid-drag, never leave the map frozen.
+                    if model.isDraggingPin {
+                        mapInteractionModes = .all
+                        model.finishDraggingPin()
+                    }
+                    return
+                }
                 model.refreshDeviceInfo()
                 if model.shouldAutoReconnect {
                     Task { await model.autoConfigure() }
@@ -95,14 +102,17 @@ struct ContentView: View {
                     Text(model.deviceInfo?.modelName ?? "This iPhone")
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                     Text(deviceSubtitle)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 6)
                 if let info = model.deviceInfo {
                     compatibilityBadge(info.compatibility)
+                        .fixedSize()
                 }
             }
 
@@ -191,11 +201,17 @@ struct ContentView: View {
             Text(title)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             Text(value)
                 .font(.caption.weight(.semibold).monospacedDigit())
                 .foregroundStyle(.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
                 .multilineTextAlignment(.trailing)
+                .layoutPriority(1)
         }
     }
 
@@ -210,12 +226,17 @@ struct ContentView: View {
             Text("Wi-Fi proxy detected on iPhone")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             Text(proxyDetectionText(detected: detected, expected: expected))
                 .font(.caption.weight(.semibold).monospacedDigit())
                 .foregroundStyle(matches ? Color.green : Color.primary)
                 .multilineTextAlignment(.trailing)
                 .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .layoutPriority(1)
         }
     }
 
@@ -254,7 +275,7 @@ struct ContentView: View {
                     Text(statusDetail)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
@@ -398,6 +419,12 @@ struct ContentView: View {
                 }
             }
             .onTapGesture { screenPoint in
+                // Tapping the pin itself should not reset its address.
+                if let selected = model.selectedCoordinate,
+                   let pinPoint = proxy.convert(selected, to: .local),
+                   pinTouchRect(at: pinPoint).contains(screenPoint) {
+                    return
+                }
                 if let coordinate = proxy.convert(screenPoint, from: .local) {
                     model.dropPin(at: coordinate)
                 }
@@ -523,21 +550,23 @@ struct ContentView: View {
             Spacer(minLength: 0)
             if model.selectedCoordinate != nil {
                 Button {
-                    if let coordinate = model.selectedCoordinate, model.placeTitle != coordinate.relocText {
+                    if let existing = matchingSavedPlace {
+                        saveNameDraft = existing.name
+                    } else if let coordinate = model.selectedCoordinate, model.placeTitle != coordinate.relocText {
                         saveNameDraft = model.placeTitle
                     } else {
                         saveNameDraft = ""
                     }
                     showSavePrompt = true
                 } label: {
-                    Image(systemName: "bookmark")
+                    Image(systemName: isCurrentPlaceSaved ? "bookmark.fill" : "bookmark")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
                         .frame(width: 36, height: 36)
                         .background(Color.accentColor.opacity(0.12), in: Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Save this place")
+                .accessibilityLabel(isCurrentPlaceSaved ? "Saved place, tap to rename" : "Save this place")
             }
         }
         .cardStyle()
@@ -776,6 +805,18 @@ struct ContentView: View {
     }
 
     // MARK: - Derived state
+
+    private var matchingSavedPlace: SavedPlace? {
+        guard let coordinate = model.selectedCoordinate else { return nil }
+        return model.savedPlaces.first { place in
+            abs(place.latitude - coordinate.latitude) < 0.0000001
+                && abs(place.longitude - coordinate.longitude) < 0.0000001
+        }
+    }
+
+    private var isCurrentPlaceSaved: Bool {
+        matchingSavedPlace != nil
+    }
 
     private var trimmedAddress: String {
         model.serverAddress.trimmingCharacters(in: .whitespacesAndNewlines)

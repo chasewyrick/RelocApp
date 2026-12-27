@@ -30,7 +30,7 @@ struct SavedLocation: Equatable {
 struct SavedPlace: Identifiable, Codable, Equatable {
     let id: UUID
     let name: String
-    let subtitle: String
+    var subtitle: String
     let latitude: Double
     let longitude: Double
 

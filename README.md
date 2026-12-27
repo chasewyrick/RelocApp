@@ -18,7 +18,7 @@ A small, native SwiftUI companion app for [Reloc2](https://github.com/chasewyric
 - Built-in setup guide covering the proxy, the location refresh trick, and cleanup
 - Remembers the server address, saved places and tuning values between launches
 
-## Preconfigured for this setup (v1.0.4)
+## Preconfigured for this setup (v1.0.5)
 
 This build is pre-set for the owner's devices and network:
 

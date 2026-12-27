@@ -60,7 +60,7 @@ jobs:
         run: |
           set -o pipefail
           build_number="${BUILD_NUMBER_INPUT:-${GITHUB_RUN_NUMBER}}"
-          echo "Archiving version 1.0.4, build ${build_number}"
+          echo "Archiving Reloc.app, build ${build_number}"
           xcodebuild archive \
             -project Reloc.xcodeproj \
             -scheme Reloc \
