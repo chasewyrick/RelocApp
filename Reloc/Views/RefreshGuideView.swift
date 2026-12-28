@@ -133,6 +133,7 @@ struct RefreshGuideView: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
+            .accessibilityIdentifier("timerButton")
 
             Text(remaining == 0
                  ? "Time's up — turn Airplane Mode off and continue with step 4."
@@ -142,6 +143,7 @@ struct RefreshGuideView: View {
                 .frame(maxWidth: .infinity, alignment: .center)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("timerTip")
         }
         .cardStyle()
         .task(id: isCounting) {

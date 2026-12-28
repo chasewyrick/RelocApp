@@ -1,0 +1,109 @@
+name: Test
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Unit + UI tests (iOS Simulator)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version and simulators
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available | grep -E "iPhone|-- iOS" | head -n 25
+
+      - name: Start mock Reloc server
+        run: |
+          set -euo pipefail
+          nohup python3 scripts/mock_reloc_server.py --port 8464 > mock-server.log 2>&1 &
+          echo $! > mock-server.pid
+          sleep 1
+          curl -fsS http://127.0.0.1:8464/healthz
+
+      - name: Pick an iPhone simulator and boot it
+        id: sim
+        run: |
+          set -euo pipefail
+          UDID=$(python3 - <<'PY'
+          import json, subprocess
+          data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+          candidates = []
+          for runtime, devices in data.get("devices", {}).items():
+              if "iOS" not in runtime:
+                  continue
+              for device in devices:
+                  if device.get("isAvailable") and device.get("name", "").startswith("iPhone"):
+                      candidates.append((runtime, device["name"], device["udid"]))
+          if not candidates:
+              raise SystemExit("No iPhone simulator available")
+          # Newest runtime first; prefer the largest Pro Max screen for the UI tests.
+          candidates.sort(key=lambda item: (item[0], "Pro Max" in item[1], "Pro" in item[1], item[1]), reverse=True)
+          print(candidates[0][2])
+          PY
+          )
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          echo "Using simulator $UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+
+      - name: Run unit tests and UI tests
+        run: |
+          set -o pipefail
+          rm -rf build/TestResults.xcresult
+          xcodebuild test \
+            -project Reloc.xcodeproj \
+            -scheme Reloc \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build \
+            -resultBundlePath build/TestResults.xcresult \
+            -parallel-testing-enabled NO
+
+      - name: Smoke launch and screenshot
+        if: always()
+        run: |
+          set -euo pipefail
+          UDID="${{ steps.sim.outputs.udid }}"
+          APP="build/Build/Products/Debug-iphonesimulator/Reloc.app"
+          mkdir -p build/screenshots
+          if [ -d "$APP" ]; then
+            xcrun simctl install "$UDID" "$APP" || true
+            # Seed a location so the screenshot shows the connected + live state.
+            curl -fsS "http://127.0.0.1:8464/reloc-settings/save?lon=-73.9857&lat=40.758&acc=25&randomRadius=0" > /dev/null || true
+            SIMCTL_CHILD_RELOC_SERVER_ADDRESS="127.0.0.1:8464" \
+            SIMCTL_CHILD_RELOC_RESET_STATE="1" \
+            xcrun simctl launch "$UDID" com.chasewyrick.reloc || true
+            sleep 8
+            xcrun simctl io "$UDID" screenshot build/screenshots/home.png || true
+            ls -lh build/screenshots || true
+          fi
+
+      - name: Upload test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-artifacts
+          path: |
+            build/TestResults.xcresult
+            build/screenshots
+            mock-server.log
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Stop mock server
+        if: always()
+        run: |
+          if [ -f mock-server.pid ]; then kill "$(cat mock-server.pid)" 2>/dev/null || true; fi

@@ -94,8 +94,18 @@ final class LocationViewModel: ObservableObject {
     private var reverseGeocodeTask: Task<Void, Never>?
 
     init() {
+        let environment = ProcessInfo.processInfo.environment
         let defaults = UserDefaults.standard
-        serverAddress = defaults.string(forKey: Keys.serverAddress) ?? AppConfig.defaultServerAddress
+        if environment["RELOC_RESET_STATE"] == "1" {
+            // Automation hook: start each UI test run from a clean slate.
+            defaults.removePersistentDomain(forName: Bundle.main.bundleIdentifier ?? "com.chasewyrick.reloc")
+        }
+
+        let overrideAddress = (environment["RELOC_SERVER_ADDRESS"] ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        serverAddress = !overrideAddress.isEmpty
+            ? overrideAddress
+            : (defaults.string(forKey: Keys.serverAddress) ?? AppConfig.defaultServerAddress)
 
         let storedAccuracy = defaults.double(forKey: Keys.accuracy)
         accuracy = storedAccuracy > 0 ? min(200, max(5, storedAccuracy)) : 25
@@ -554,7 +564,7 @@ final class LocationViewModel: ObservableObject {
     }
 
     /// Accepts "lat, lon" typed directly into the search field.
-    private static func parseCoordinate(_ text: String) -> CLLocationCoordinate2D? {
+    static func parseCoordinate(_ text: String) -> CLLocationCoordinate2D? {
         let parts = text
             .replacingOccurrences(of: ";", with: ",")
             .split(whereSeparator: { $0 == "," || $0 == " " })

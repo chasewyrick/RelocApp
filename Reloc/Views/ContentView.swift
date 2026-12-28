@@ -103,6 +103,7 @@ struct ContentView: View {
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
+                        .accessibilityIdentifier("deviceModelName")
                     Text(deviceSubtitle)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -157,11 +158,13 @@ struct ContentView: View {
             .buttonStyle(.bordered)
             .controlSize(.large)
             .disabled(model.isAutoConfiguring)
+            .accessibilityIdentifier("autoConfigureButton")
 
             Text(model.autoSetupNote ?? "Runs automatically when the app opens: reads this iPhone's model, iOS version and network, picks the right server address, and connects.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("autoSetupNote")
         }
         .cardStyle()
     }
@@ -272,6 +275,7 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(statusTitle)
                         .font(.subheadline.weight(.semibold))
+                        .accessibilityIdentifier("serverStatusTitle")
                     Text(statusDetail)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -292,6 +296,7 @@ struct ContentView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(isChecking || trimmedAddress.isEmpty)
+                .accessibilityIdentifier("connectButton")
             }
 
             Divider()
@@ -304,6 +309,7 @@ struct ContentView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.go)
+                    .accessibilityIdentifier("serverAddressField")
                     .onSubmit {
                         Task { await model.checkConnection() }
                     }
@@ -325,6 +331,7 @@ struct ContentView: View {
                         .textInputAutocapitalization(.words)
                         .autocorrectionDisabled()
                         .submitLabel(.search)
+                        .accessibilityIdentifier("searchField")
                         .onSubmit { model.performSearch() }
                     if !model.searchQuery.isEmpty {
                         Button {
@@ -357,6 +364,7 @@ struct ContentView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .disabled(model.isSearching || searchableQuery.count < 2)
+                .accessibilityIdentifier("searchButton")
             }
 
             if let message = model.searchMessage {
@@ -368,13 +376,14 @@ struct ContentView: View {
 
             if !model.searchResults.isEmpty {
                 VStack(spacing: 0) {
-                    ForEach(model.searchResults) { place in
+                    ForEach(Array(model.searchResults.enumerated()), id: \.element.id) { index, place in
                         Button {
                             model.choose(place)
                         } label: {
                             placeRow(place)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("searchResult_\(index)")
                         if place.id != model.searchResults.last?.id {
                             Divider()
                         }
@@ -418,6 +427,7 @@ struct ContentView: View {
                     }
                 }
             }
+            .accessibilityIdentifier("pinMap")
             .onTapGesture { screenPoint in
                 // Tapping the pin itself should not reset its address.
                 if let selected = model.selectedCoordinate,
@@ -534,6 +544,7 @@ struct ContentView: View {
                 Text(model.selectedCoordinate == nil ? "No location selected" : model.placeTitle)
                     .font(.headline)
                     .lineLimit(2)
+                    .accessibilityIdentifier("placeTitle")
                 Text(model.selectedCoordinate == nil
                      ? "Search for an address above, or tap the map to drop a pin and drag it to fine-tune."
                      : model.placeSubtitle)
@@ -541,10 +552,12 @@ struct ContentView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("placeSubtitle")
                 if let coordinate = model.selectedCoordinate {
                     Text(coordinate.relocText)
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("placeCoordinate")
                 }
             }
             Spacer(minLength: 0)
@@ -567,6 +580,7 @@ struct ContentView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isCurrentPlaceSaved ? "Saved place, tap to rename" : "Save this place")
+                .accessibilityIdentifier("bookmarkButton")
             }
         }
         .cardStyle()
@@ -599,6 +613,7 @@ struct ContentView: View {
                     .foregroundStyle(Color.accentColor)
                 Text("Saved Places")
                     .font(.subheadline.weight(.semibold))
+                    .accessibilityIdentifier("savedPlacesHeader")
                 Spacer()
                 Text("\(model.savedPlaces.count)")
                     .font(.caption.weight(.semibold))
@@ -630,6 +645,7 @@ struct ContentView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("savedPlaceRow")
                         Button(role: .destructive) {
                             model.removeSavedPlace(place)
                         } label: {
@@ -641,6 +657,7 @@ struct ContentView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Delete \(place.name)")
+                        .accessibilityIdentifier("deleteSavedPlace")
                     }
                     if place.id != model.savedPlaces.last?.id {
                         Divider()
@@ -731,6 +748,7 @@ struct ContentView: View {
             .controlSize(.large)
             .disabled(model.isBusy || model.selectedCoordinate == nil)
             .opacity(model.selectedCoordinate == nil ? 0.55 : 1)
+            .accessibilityIdentifier("setLocationButton")
 
             if let saved = model.savedLocation {
                 activeLocationView(saved)
@@ -744,6 +762,7 @@ struct ContentView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("statusNote")
                     Spacer(minLength: 0)
                 }
                 .padding(12)
@@ -761,6 +780,7 @@ struct ContentView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.large)
+            .accessibilityIdentifier("refreshGuideButton")
 
             Button(role: .destructive) {
                 model.restoreRealLocation()
@@ -773,6 +793,7 @@ struct ContentView: View {
             .buttonStyle(.bordered)
             .controlSize(.large)
             .disabled(model.isBusy || trimmedAddress.isEmpty || model.savedLocation == nil)
+            .accessibilityIdentifier("restoreLocationButton")
 
             Text("After setting a location, tap Refresh Location on your iPhone. It walks through the Airplane Mode routine with a 10-second timer.")
                 .font(.caption)
