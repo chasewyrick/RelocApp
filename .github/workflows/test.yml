@@ -26,14 +26,6 @@ jobs:
           xcodebuild -version
           xcrun simctl list devices available | grep -E "iPhone|-- iOS" | head -n 25
 
-      - name: Start mock Reloc server
-        run: |
-          set -euo pipefail
-          nohup python3 scripts/mock_reloc_server.py --port 8464 > mock-server.log 2>&1 &
-          echo $! > mock-server.pid
-          sleep 1
-          curl -fsS http://127.0.0.1:8464/healthz
-
       - name: Pick an iPhone simulator and boot it
         id: sim
         run: |
@@ -60,36 +52,24 @@ jobs:
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
 
-      - name: Run unit tests and UI tests
+      - name: Run unit tests and UI tests (mock Reloc server in-process)
         run: |
-          set -o pipefail
           rm -rf build/TestResults.xcresult
-          xcodebuild test \
-            -project Reloc.xcodeproj \
-            -scheme Reloc \
-            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
-            -derivedDataPath build \
-            -resultBundlePath build/TestResults.xcresult \
-            -parallel-testing-enabled NO
+          python3 scripts/ci_run_tests.py --udid "${{ steps.sim.outputs.udid }}"
 
       - name: Smoke launch and screenshot
         if: always()
         run: |
-          set -euo pipefail
-          UDID="${{ steps.sim.outputs.udid }}"
-          APP="build/Build/Products/Debug-iphonesimulator/Reloc.app"
-          mkdir -p build/screenshots
-          if [ -d "$APP" ]; then
-            xcrun simctl install "$UDID" "$APP" || true
-            # Seed a location so the screenshot shows the connected + live state.
-            curl -fsS "http://127.0.0.1:8464/reloc-settings/save?lon=-73.9857&lat=40.758&acc=25&randomRadius=0" > /dev/null || true
-            SIMCTL_CHILD_RELOC_SERVER_ADDRESS="127.0.0.1:8464" \
-            SIMCTL_CHILD_RELOC_RESET_STATE="1" \
-            xcrun simctl launch "$UDID" com.chasewyrick.reloc || true
-            sleep 8
-            xcrun simctl io "$UDID" screenshot build/screenshots/home.png || true
-            ls -lh build/screenshots || true
-          fi
+          python3 scripts/ci_smoke_screenshot.py --udid "${{ steps.sim.outputs.udid }}"
+
+      - name: Collect simulator logs
+        if: always()
+        run: |
+          mkdir -p build
+          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 12m --style compact \
+            --predicate 'process == "Reloc" OR process == "RelocUITests-Runner"' \
+            > build/simulator-reloc.log 2>&1 || true
+          wc -l build/simulator-reloc.log || true
 
       - name: Upload test artifacts
         if: always()
@@ -99,11 +79,6 @@ jobs:
           path: |
             build/TestResults.xcresult
             build/screenshots
-            mock-server.log
+            build/simulator-reloc.log
           if-no-files-found: warn
           retention-days: 14
-
-      - name: Stop mock server
-        if: always()
-        run: |
-          if [ -f mock-server.pid ]; then kill "$(cat mock-server.pid)" 2>/dev/null || true; fi

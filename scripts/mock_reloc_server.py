@@ -119,13 +119,31 @@ class MockRelocHandler(BaseHTTPRequestHandler):
             })
 
 
+def create_server(host="127.0.0.1", port=8464):
+    """Create (bind) the mock HTTP server without starting to serve yet."""
+    return ThreadingHTTPServer((host, port), MockRelocHandler)
+
+
+def serve_in_thread(host="127.0.0.1", port=8464):
+    """Start the mock server in a daemon thread (used by the CI wrappers)."""
+    server = create_server(host, port)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server
+
+
+def reset_state():
+    with STATE_LOCK:
+        STATE["location"] = None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8464)
     args = parser.parse_args()
 
-    server = ThreadingHTTPServer((args.host, args.port), MockRelocHandler)
+    server = create_server(args.host, args.port)
     print(f"[mock-reloc] listening on http://{args.host}:{args.port}", flush=True)
     try:
         server.serve_forever()
